@@ -1,10 +1,8 @@
 {
   "mcpServers": {
     "zwcad-control": {
-      "command": "dotnet",
-      "args": [
-        "C:\\absolute\\path\\to\\zwcad-control-mcp\\artifacts\\server-0.2.3\\zwcad-control-mcp.dll"
-      ]
+      "command": "C:\\Tools\\zwcad-control-mcp-v0.2.4\\zwcad-control-mcp.exe",
+      "args": []
     }
   }
 }
