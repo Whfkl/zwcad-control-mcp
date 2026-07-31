@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Threading;
 using Zwcad.ControlMcp.Contracts;
@@ -77,15 +78,23 @@ internal sealed class CadExecutionEngine
             ? Assembly.Load(assemblyBytes)
             : Assembly.Load(assemblyBytes, symbolsBytes);
 
-        var scriptType = assembly
-            .GetTypes()
-            .FirstOrDefault(type =>
-                !type.IsAbstract &&
-                typeof(IZwcadScript).IsAssignableFrom(type));
+        const string generatedTypeName =
+            "Zwcad.ControlMcp.Generated.SubmittedScript";
+        var scriptType = assembly.GetType(
+            generatedTypeName,
+            throwOnError: false,
+            ignoreCase: false);
         if (scriptType == null)
         {
             throw new InvalidOperationException(
-                "Compiled assembly does not contain an IZwcadScript implementation.");
+                $"Compiled assembly does not contain '{generatedTypeName}'.");
+        }
+
+        if (scriptType.IsAbstract ||
+            !typeof(IZwcadScript).IsAssignableFrom(scriptType))
+        {
+            throw new InvalidOperationException(
+                $"'{generatedTypeName}' does not implement IZwcadScript.");
         }
 
         var script = (IZwcadScript)Activator.CreateInstance(scriptType);
@@ -110,25 +119,17 @@ internal sealed class CadExecutionEngine
         }
 
         var wrappedCode = "(progn " + request.Code + "\n)";
-        using var readArguments = new ResultBuffer(
-            new TypedValue((int)LispDataType.Text, "read"),
-            new TypedValue((int)LispDataType.Text, wrappedCode));
-        using var expression = CadApplication.Invoke(readArguments);
-
-        var evalValues = new List<TypedValue>
+        var status = ZcedEvaluateLisp(wrappedCode, out var resultPointer);
+        if (status != 5100)
         {
-            new TypedValue((int)LispDataType.Text, "eval")
-        };
-        if (expression != null)
-        {
-            evalValues.AddRange(expression.AsArray());
+            throw new InvalidOperationException(
+                $"zcedEvaluateLisp failed with status {status}.");
         }
 
-        using var evalArguments = new ResultBuffer(evalValues.ToArray());
-        using var result = CadApplication.Invoke(evalArguments);
         var snapshot = new LispResultSnapshot();
-        if (result != null)
+        if (resultPointer != IntPtr.Zero)
         {
+            using var result = ResultBuffer.Create(resultPointer, true);
             foreach (var item in result.AsArray())
             {
                 snapshot.Values.Add(new LispValueSnapshot
@@ -147,6 +148,15 @@ internal sealed class CadExecutionEngine
             ResultJson = WireJson.Serialize(snapshot)
         };
     }
+
+    [DllImport(
+        "ZWCAD.exe",
+        EntryPoint = "zcedEvaluateLisp",
+        CharSet = CharSet.Unicode,
+        CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ZcedEvaluateLisp(
+        [MarshalAs(UnmanagedType.LPWStr)] string expression,
+        out IntPtr result);
 
     private static CadResponse Failure(
         CadRequest request,
@@ -225,4 +235,3 @@ internal sealed class RuntimeValueSnapshot
     [DataMember(Name = "value", Order = 3, EmitDefaultValue = false)]
     public string? Value { get; set; }
 }
-
