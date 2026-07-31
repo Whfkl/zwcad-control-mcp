@@ -45,7 +45,8 @@ public sealed class RoslynCompilerTests
         }
 
         var result = new RoslynCompiler().Compile(
-            "return Cad.Document.Name;",
+            "var point = Cad.Editor.PointToScreen(new Point3d(0, 0, 0), 2); " +
+            "return point.X;",
             zwcad2024);
 
         Assert.True(

@@ -47,8 +47,8 @@ pwsh.exe -NoProfile -File .\scripts\build.ps1 `
 构建成功后主要文件位于：
 
 ```text
-artifacts/server-0.1.4/zwcad-control-mcp.dll
-artifacts/server-0.1.4/plugin/Zwcad.ControlMcp.Plugin.dll
+artifacts/server-0.1.5/zwcad-control-mcp.dll
+artifacts/server-0.1.5/plugin/Zwcad.ControlMcp.Plugin.dll
 ```
 
 ## 在 ZWCAD 中加载
@@ -56,7 +56,7 @@ artifacts/server-0.1.4/plugin/Zwcad.ControlMcp.Plugin.dll
 1. 启动 ZWCAD 并打开一个图纸。
 2. 执行 `NETLOAD`。
 3. 选择
-   `artifacts\server-0.1.4\plugin\Zwcad.ControlMcp.Plugin.dll`。
+   `artifacts\server-0.1.5\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 命令行应显示插件已启动。
 5. 执行 `ZWMCPSTATUS` 可查看监听状态和排队数量。
 
@@ -74,7 +74,7 @@ artifacts/server-0.1.4/plugin/Zwcad.ControlMcp.Plugin.dll
     "zwcad-control": {
       "command": "dotnet",
       "args": [
-        "C:\\work\\zwcad-control-mcp\\artifacts\\server-0.1.4\\zwcad-control-mcp.dll"
+        "C:\\work\\zwcad-control-mcp\\artifacts\\server-0.1.5\\zwcad-control-mcp.dll"
       ]
     }
   }
@@ -180,7 +180,7 @@ LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。
 ## 当前限制
 
 - 0.1.3 已在 ZWCAD 2026 完成 C#、LISP、绘图和实体检查端到端验证；
-  0.1.4 的 2024 基线单 DLL 已完成编译验证，仍需分别在 2024 和 2026
+  0.1.5 的 2024 基线单 DLL 已完成编译验证，仍需分别在 2024 和 2026
   执行 GUI 冒烟测试。
 - C# 超时只能停止 MCP 等待，不能安全中止已经进入 CAD 的代码。
 - 每份不同的 C# 源码会生成一个新程序集；长时间大量运行会增加内存占用。

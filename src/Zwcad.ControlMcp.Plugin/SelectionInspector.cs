@@ -313,7 +313,14 @@ internal sealed class SelectionInspector
                             CopyPixelOperation.SourceCopy);
                     }
 
-                    return SaveCapture(bitmap, requestId);
+                    if (HasVisualContent(bitmap))
+                    {
+                        return SaveCapture(bitmap, requestId);
+                    }
+
+                    PluginLog.Write(
+                        "Screen-region capture was nearly uniform; " +
+                        "falling back to CAD preview.");
                 }
             }
         }
@@ -383,6 +390,38 @@ internal sealed class SelectionInspector
         PluginLog.Write(
             $"Selection screenshot captured: {path} ({bytes.Length} bytes).");
         return new SelectionCapture(path, bytes);
+    }
+
+    private static bool HasVisualContent(Bitmap bitmap)
+    {
+        var step = Math.Max(
+            1,
+            (int)Math.Ceiling(
+                Math.Sqrt((bitmap.Width * (double)bitmap.Height) / 1_000_000d)));
+        var minRed = 255;
+        var minGreen = 255;
+        var minBlue = 255;
+        var maxRed = 0;
+        var maxGreen = 0;
+        var maxBlue = 0;
+
+        for (var y = 0; y < bitmap.Height; y += step)
+        {
+            for (var x = 0; x < bitmap.Width; x += step)
+            {
+                var pixel = bitmap.GetPixel(x, y);
+                minRed = Math.Min(minRed, pixel.R);
+                minGreen = Math.Min(minGreen, pixel.G);
+                minBlue = Math.Min(minBlue, pixel.B);
+                maxRed = Math.Max(maxRed, pixel.R);
+                maxGreen = Math.Max(maxGreen, pixel.G);
+                maxBlue = Math.Max(maxBlue, pixel.B);
+            }
+        }
+
+        return maxRed - minRed > 12 ||
+               maxGreen - minGreen > 12 ||
+               maxBlue - minBlue > 12;
     }
 
     private static BoundsSnapshot ToBounds(Extents3d extents) =>
