@@ -1,6 +1,5 @@
 using System.IO.Pipes;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Zwcad.ControlMcp.Contracts;
 
 namespace Zwcad.ControlMcp.Server;
@@ -14,8 +13,6 @@ internal sealed class McpServer
         "2025-03-26",
         "2024-11-05"
     };
-    private static readonly CanonicalSelectionRenderer CanonicalRenderer = new();
-
     private readonly TextReader _input;
     private readonly TextWriter _output;
     private readonly CadPipeClient _pipeClient = new();
@@ -127,7 +124,7 @@ internal sealed class McpServer
             {
                 name = "zwcad-control-mcp",
                 title = "ZWCAD Control MCP",
-                version = "0.2.1",
+                version = "0.2.2",
                 description = "Interactive ZWCAD control through C#, LISP, and multimodal selection inspection."
             }
         };
@@ -222,7 +219,9 @@ internal sealed class McpServer
                     break;
                 case "get_selection_context":
                     request.Operation = "get_selection_context";
-                    request.Screenshot = OptionalBoolean(arguments, "screenshot", true);
+                    request.IncludePdf =
+                        OptionalBoolean(arguments, "include_pdf", true);
+                    timeout = TimeSpan.FromSeconds(120);
                     request.IncludeGeometry =
                         OptionalBoolean(arguments, "include_geometry", true);
                     request.IncludeProperties =
@@ -276,8 +275,8 @@ internal sealed class McpServer
                     request.SelectionMode =
                         OptionalString(arguments, "selection_mode")
                         ?? "user_choice";
-                    request.Screenshot =
-                        OptionalBoolean(arguments, "screenshot", true);
+                    request.IncludePdf =
+                        OptionalBoolean(arguments, "include_pdf", true);
                     request.IncludeGeometry =
                         OptionalBoolean(arguments, "include_geometry", true);
                     request.IncludeProperties =
@@ -327,7 +326,7 @@ internal sealed class McpServer
         }
     }
 
-    private static object ToToolResult(CadResponse response)
+    internal static object ToToolResult(CadResponse response)
     {
         var content = new List<object>
         {
@@ -338,82 +337,34 @@ internal sealed class McpServer
                        $"ZWCAD operation finished with status {response.Status}."
             }
         };
-        JsonNode? structuredNode = null;
-        IReadOnlyList<CanonicalImage> canonicalImages =
-            Array.Empty<CanonicalImage>();
-        if (!string.IsNullOrWhiteSpace(response.ResultJson))
+        if (!string.IsNullOrWhiteSpace(response.FilePath) &&
+            File.Exists(response.FilePath))
         {
-            structuredNode = JsonNode.Parse(response.ResultJson);
-            try
-            {
-                using var renderDocument = JsonDocument.Parse(response.ResultJson);
-                canonicalImages = CanonicalRenderer.Render(
-                    renderDocument.RootElement,
-                    response.RequestId);
-            }
-            catch
-            {
-                canonicalImages = Array.Empty<CanonicalImage>();
-            }
-        }
-
-        foreach (var image in canonicalImages)
-        {
+            var fileBytes = File.ReadAllBytes(response.FilePath);
             content.Add(new
             {
                 type = "text",
-                text = $"Canonical {image.Role} render"
+                text = $"ZWCAD native selection PDF: {response.FileName}"
             });
             content.Add(new
             {
-                type = "image",
-                data = Convert.ToBase64String(image.PngBytes),
-                mimeType = "image/png"
-            });
-        }
-
-        if (!string.IsNullOrWhiteSpace(response.ImageBase64))
-        {
-            content.Add(new
-            {
-                type = "text",
-                text = "Native ZWCAD viewport preview"
-            });
-            content.Add(new
-            {
-                type = "image",
-                data = response.ImageBase64,
-                mimeType = response.ImageMimeType ?? "image/png"
+                type = "resource",
+                resource = new
+                {
+                    uri = "zwcad-control://capture/" +
+                          Uri.EscapeDataString(
+                              response.FileName ?? "selection.pdf"),
+                    mimeType = response.FileMimeType ?? "application/pdf",
+                    blob = Convert.ToBase64String(fileBytes)
+                }
             });
         }
 
         JsonElement structured;
-        if (structuredNode != null)
+        if (!string.IsNullOrWhiteSpace(response.ResultJson))
         {
-            if (structuredNode is JsonObject structuredObject &&
-                canonicalImages.Count != 0)
-            {
-                structuredObject["canonical_render"] =
-                    JsonSerializer.SerializeToNode(
-                        new
-                        {
-                            renderer = "zwcad-control-mcp",
-                            images = canonicalImages.Select(image => new
-                            {
-                                role = image.Role,
-                                path = image.Path,
-                                width = image.Width,
-                                height = image.Height,
-                                bounds_wcs = image.BoundsWcs,
-                                png_bytes = image.PngBytes.Length
-                            })
-                        },
-                        ServerJson.Options);
-            }
-
-            structured = JsonSerializer.SerializeToElement(
-                structuredNode,
-                ServerJson.Options);
+            using var parsed = JsonDocument.Parse(response.ResultJson);
+            structured = parsed.RootElement.Clone();
         }
         else
         {

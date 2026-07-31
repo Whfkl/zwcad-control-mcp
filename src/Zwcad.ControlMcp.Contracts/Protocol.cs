@@ -6,8 +6,8 @@ namespace Zwcad.ControlMcp.Contracts;
 
 public static class ControlProtocol
 {
-    public const int Version = 2;
-    public const string PipeNamePrefix = "zwcad-control-mcp-v2";
+    public const int Version = 3;
+    public const string PipeNamePrefix = "zwcad-control-mcp-v3";
     public const int MaxMessageBytes = 64 * 1024 * 1024;
 
     public static string GetPipeName(int processId) =>
@@ -47,8 +47,8 @@ public sealed class CadRequest
     [DataMember(Name = "selection_mode", Order = 8, EmitDefaultValue = false)]
     public string? SelectionMode { get; set; }
 
-    [DataMember(Name = "screenshot", Order = 9)]
-    public bool Screenshot { get; set; } = true;
+    [DataMember(Name = "include_pdf", Order = 9)]
+    public bool IncludePdf { get; set; } = true;
 
     [DataMember(Name = "include_geometry", Order = 10)]
     public bool IncludeGeometry { get; set; } = true;
@@ -93,56 +93,62 @@ public sealed class CadResponse
     [DataMember(Name = "result_json", Order = 5, EmitDefaultValue = false)]
     public string? ResultJson { get; set; }
 
-    [DataMember(Name = "image_base64", Order = 6, EmitDefaultValue = false)]
-    public string? ImageBase64 { get; set; }
+    [DataMember(Name = "file_path", Order = 6, EmitDefaultValue = false)]
+    public string? FilePath { get; set; }
 
-    [DataMember(Name = "image_mime_type", Order = 7, EmitDefaultValue = false)]
-    public string? ImageMimeType { get; set; }
+    [DataMember(Name = "file_mime_type", Order = 7, EmitDefaultValue = false)]
+    public string? FileMimeType { get; set; }
 
-    [DataMember(Name = "output", Order = 8, EmitDefaultValue = false)]
+    [DataMember(Name = "file_name", Order = 8, EmitDefaultValue = false)]
+    public string? FileName { get; set; }
+
+    [DataMember(Name = "output", Order = 9, EmitDefaultValue = false)]
     public List<string>? Output { get; set; }
 
-    [DataMember(Name = "elapsed_ms", Order = 9)]
+    [DataMember(Name = "elapsed_ms", Order = 10)]
     public long ElapsedMilliseconds { get; set; }
 
-    [DataMember(Name = "cad_version", Order = 10, EmitDefaultValue = false)]
+    [DataMember(Name = "cad_version", Order = 11, EmitDefaultValue = false)]
     public string? CadVersion { get; set; }
 
-    [DataMember(Name = "document", Order = 11, EmitDefaultValue = false)]
+    [DataMember(Name = "document", Order = 12, EmitDefaultValue = false)]
     public string? Document { get; set; }
 
-    [DataMember(Name = "cad_install_directory", Order = 12, EmitDefaultValue = false)]
+    [DataMember(Name = "cad_install_directory", Order = 13, EmitDefaultValue = false)]
     public string? CadInstallDirectory { get; set; }
 
-    [DataMember(Name = "instance_id", Order = 13, EmitDefaultValue = false)]
+    [DataMember(Name = "instance_id", Order = 14, EmitDefaultValue = false)]
     public string? InstanceId { get; set; }
 
-    [DataMember(Name = "document_id", Order = 14, EmitDefaultValue = false)]
+    [DataMember(Name = "document_id", Order = 15, EmitDefaultValue = false)]
     public string? DocumentId { get; set; }
 }
 
 [DataContract]
 public sealed class InstanceRegistration
 {
-    [DataMember(Name = "instance_id", Order = 1)]
+    [DataMember(Name = "protocol_version", Order = 1)]
+    public int ProtocolVersion { get; set; } = ControlProtocol.Version;
+
+    [DataMember(Name = "instance_id", Order = 2)]
     public string InstanceId { get; set; } = string.Empty;
 
-    [DataMember(Name = "process_id", Order = 2)]
+    [DataMember(Name = "process_id", Order = 3)]
     public int ProcessId { get; set; }
 
-    [DataMember(Name = "process_start_utc_ticks", Order = 3)]
+    [DataMember(Name = "process_start_utc_ticks", Order = 4)]
     public long ProcessStartUtcTicks { get; set; }
 
-    [DataMember(Name = "pipe_name", Order = 4)]
+    [DataMember(Name = "pipe_name", Order = 5)]
     public string PipeName { get; set; } = string.Empty;
 
-    [DataMember(Name = "cad_version", Order = 5)]
+    [DataMember(Name = "cad_version", Order = 6)]
     public string CadVersion { get; set; } = string.Empty;
 
-    [DataMember(Name = "cad_install_directory", Order = 6)]
+    [DataMember(Name = "cad_install_directory", Order = 7)]
     public string CadInstallDirectory { get; set; } = string.Empty;
 
-    [DataMember(Name = "registered_at_utc", Order = 7)]
+    [DataMember(Name = "registered_at_utc", Order = 8)]
     public DateTime RegisteredAtUtc { get; set; }
 }
 

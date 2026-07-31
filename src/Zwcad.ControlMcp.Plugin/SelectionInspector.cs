@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing.Imaging;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -12,7 +10,6 @@ using ZwSoft.ZwCAD.DatabaseServices;
 using ZwSoft.ZwCAD.EditorInput;
 using ZwSoft.ZwCAD.Geometry;
 using CadApplication = ZwSoft.ZwCAD.ApplicationServices.Application;
-using CadDocument = ZwSoft.ZwCAD.ApplicationServices.Document;
 
 namespace Zwcad.ControlMcp.Plugin;
 
@@ -165,13 +162,25 @@ internal sealed class SelectionInspector
             snapshot.BoundsWcs = ToBounds(aggregateBounds.Value);
         }
 
-        SelectionCapture? capture = null;
-        if (request.Screenshot)
+        PdfPlotCapture? capture = null;
+        if (request.IncludePdf && aggregateBounds.HasValue)
         {
-            capture = CaptureViewportImage(document, request.RequestId);
-            snapshot.ScreenshotCaptured = capture != null;
-            snapshot.ScreenshotPath = capture?.Path;
-            snapshot.ScreenshotPngBytes = capture?.PngBytes.Length ?? 0;
+            capture = new SelectionPdfPlotter().Plot(
+                document,
+                aggregateBounds.Value,
+                request.RequestId);
+            snapshot.PdfGenerated = true;
+            snapshot.PdfPath = capture.Path;
+            snapshot.PdfBytes = capture.Bytes.Length;
+            snapshot.PdfDevice = capture.Device;
+            snapshot.PdfMedia = capture.Media;
+            snapshot.PdfWindowDcs = new[]
+            {
+                capture.Window.MinPoint.X,
+                capture.Window.MinPoint.Y,
+                capture.Window.MaxPoint.X,
+                capture.Window.MaxPoint.Y
+            };
         }
 
         return new CadResponse
@@ -182,10 +191,11 @@ internal sealed class SelectionInspector
                 $"Selection {resolution.Record.SelectionId} contains " +
                 $"{objectIds.Count} live entities.",
             ResultJson = WireJson.Serialize(snapshot),
-            ImageBase64 = capture == null
+            FilePath = capture?.Path,
+            FileMimeType = capture == null ? null : "application/pdf",
+            FileName = capture == null
                 ? null
-                : Convert.ToBase64String(capture.PngBytes),
-            ImageMimeType = capture == null ? null : "image/png"
+                : System.IO.Path.GetFileName(capture.Path)
         };
     }
 
@@ -343,42 +353,6 @@ internal sealed class SelectionInspector
         }
     }
 
-    private static SelectionCapture? CaptureViewportImage(
-        CadDocument document,
-        string requestId)
-    {
-        try
-        {
-            using var preview = document.CapturePreviewImage(1280, 800);
-            return preview == null ? null : SaveCapture(preview, requestId);
-        }
-        catch (System.Exception exception)
-        {
-            PluginLog.Write("CAD preview capture failed: " + exception);
-            return null;
-        }
-    }
-
-    private static SelectionCapture SaveCapture(
-        System.Drawing.Image image,
-        string requestId)
-    {
-        using var stream = new MemoryStream();
-        image.Save(stream, ImageFormat.Png);
-        var bytes = stream.ToArray();
-        var captureDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ZwcadControlMcp",
-            "captures");
-        Directory.CreateDirectory(captureDirectory);
-        var path = Path.Combine(captureDirectory, requestId + ".png");
-        File.WriteAllBytes(path, bytes);
-        PluginLog.Write(
-            $"Selection screenshot captured: {path} ({bytes.Length} bytes).");
-        return new SelectionCapture(path, bytes);
-    }
-
-
     private static BoundsSnapshot ToBounds(Extents3d extents) =>
         new BoundsSnapshot
         {
@@ -423,19 +397,6 @@ internal sealed class SelectionInspector
         public PromptStatus Status { get; }
 
         public SelectionSet? Selection { get; }
-    }
-
-    private sealed class SelectionCapture
-    {
-        public SelectionCapture(string path, byte[] pngBytes)
-        {
-            Path = path;
-            PngBytes = pngBytes;
-        }
-
-        public string Path { get; }
-
-        public byte[] PngBytes { get; }
     }
 
     private sealed class SelectionPromptTimeout : IDisposable

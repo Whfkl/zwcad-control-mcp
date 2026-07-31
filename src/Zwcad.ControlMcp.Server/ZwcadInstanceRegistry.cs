@@ -22,7 +22,9 @@ internal sealed class ZwcadInstanceRegistry
             {
                 var registration = DeserializeRegistration(
                     File.ReadAllText(path));
-                if (registration != null && IsLive(registration))
+                if (registration != null &&
+                    registration.ProtocolVersion == ControlProtocol.Version &&
+                    IsLive(registration))
                 {
                     registrations.Add(registration);
                 }

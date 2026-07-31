@@ -5,9 +5,9 @@
 1. 使用 `scripts/build.ps1` 生成 Release 产物。
 2. 启动 ZWCAD 2024，并至少打开一张测试图纸。
 3. 使用 `NETLOAD` 加载
-   `artifacts\server-0.2.1\plugin\Zwcad.ControlMcp.Plugin.dll`。
+   `artifacts\server-0.2.2\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 执行 `ZWMCPSTATUS`，确认状态为“运行中”。
-5. 将 Codex MCP 配置指向 `artifacts\server-0.2.1\zwcad-control-mcp.dll`，
+5. 将 Codex MCP 配置指向 `artifacts\server-0.2.2\zwcad-control-mcp.dll`，
    然后重启 Codex。
 
 ## 实例与文档路由
@@ -32,7 +32,7 @@
   "prompt": "请选择测试区域",
   "selection_mode": "user_choice",
   "selection_label": "测试区域 A",
-  "screenshot": true,
+  "include_pdf": true,
   "include_geometry": true,
   "include_properties": true,
   "user_interaction_timeout_ms": 60000
@@ -43,9 +43,11 @@
 
 - ZWCAD 等待用户正常框选或点选，Codex 不抢占其他 GUI 命令；
 - 返回 `selection_id`、`document_id`、`revision: 1` 和实体参数；
-- 返回 overview/detail 两张规范化 PNG，其像素尺寸和 WCS 范围写入
-  `canonical_render`；
-- 可选原生预览来自 ZWCAD，不应改变当前视口缩放和中心；
+- 返回一个由 ZWCAD 原生打印引擎生成的 PDF；
+- `pdf_generated: true`，PDF 路径存在、以 `%PDF` 开头且文件大小大于零；
+- `pdf_device`、`pdf_media` 和四值 `pdf_window_dcs` 有效；
+- PDF 包含选区矩形内实际可打印的文字、标注、填充、块和线型；
+- 当前视口缩放、中心和布局打印设置不发生变化；
 - 用户按 Esc 时返回 `cancelled_by_user`；
 - 超时会取消选择提示，GUI 与后续 MCP 请求仍可继续使用。
 
@@ -53,7 +55,7 @@
 
 1. 调用 `list_selection_contexts`，应找到“测试区域 A”。
 2. 调用 `get_selection_context(selection_id=...)`，应在不要求重新选择的情况下
-   返回相同实体和新生成的规范化图像。
+   返回相同实体和新生成的原生 PDF。
 3. 再次调用 `inspect_selection`，传入同一个 `selection_id` 并选择不同对象；
    应保留 ID，`revision` 增加为 2。
 4. 删除其中一个实体后调用 `get_selection_context`，该句柄应出现在

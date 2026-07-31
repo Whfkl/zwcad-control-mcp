@@ -30,14 +30,14 @@ internal sealed class SelectionSnapshot
     [DataMember(Name = "entities", Order = 8)]
     public List<EntitySnapshot> Entities { get; set; } = new List<EntitySnapshot>();
 
-    [DataMember(Name = "screenshot_captured", Order = 9)]
-    public bool ScreenshotCaptured { get; set; }
+    [DataMember(Name = "pdf_generated", Order = 9)]
+    public bool PdfGenerated { get; set; }
 
-    [DataMember(Name = "screenshot_path", Order = 10, EmitDefaultValue = false)]
-    public string? ScreenshotPath { get; set; }
+    [DataMember(Name = "pdf_path", Order = 10, EmitDefaultValue = false)]
+    public string? PdfPath { get; set; }
 
-    [DataMember(Name = "screenshot_png_bytes", Order = 11)]
-    public int ScreenshotPngBytes { get; set; }
+    [DataMember(Name = "pdf_bytes", Order = 11)]
+    public int PdfBytes { get; set; }
 
     [DataMember(Name = "selection_id", Order = 12)]
     public string SelectionId { get; set; } = string.Empty;
@@ -53,6 +53,15 @@ internal sealed class SelectionSnapshot
 
     [DataMember(Name = "missing_handles", Order = 16)]
     public List<string> MissingHandles { get; set; } = new List<string>();
+
+    [DataMember(Name = "pdf_device", Order = 17, EmitDefaultValue = false)]
+    public string? PdfDevice { get; set; }
+
+    [DataMember(Name = "pdf_media", Order = 18, EmitDefaultValue = false)]
+    public string? PdfMedia { get; set; }
+
+    [DataMember(Name = "pdf_window_dcs", Order = 19, EmitDefaultValue = false)]
+    public double[]? PdfWindowDcs { get; set; }
 }
 
 [DataContract]

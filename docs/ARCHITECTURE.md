@@ -2,7 +2,7 @@
 
 ## 目标
 
-0.2.1 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
+0.2.2 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
 
 ```text
 instance_id → document_id → selection_id
@@ -21,7 +21,6 @@ Zwcad.ControlMcp.Server (.NET 8, Windows)
     ├─ MCP tool router
     ├─ ZWCAD instance discovery
     ├─ Roslyn compiler
-    ├─ canonical selection renderer
     └─ named-pipe client
              │ per-process pipe / framed UTF-8 JSON
              ▼
@@ -32,7 +31,8 @@ Zwcad.ControlMcp.Plugin (.NET Framework 4.8)
     ├─ document registry
     ├─ persistent selection registry
     ├─ C# / LISP executor
-    └─ selection inspector
+    ├─ selection inspector
+    └─ native PDF window plotter
              │ ZWCAD command context
              ▼
 ZWCAD Document / Database / Editor
@@ -72,7 +72,7 @@ MCP Server 读取登记时会验证进程仍然存活，并忽略陈旧记录。
 每个进程使用独立管道：
 
 ```text
-zwcad-control-mcp-v2-<process-id>
+zwcad-control-mcp-v3-<process-id>
 ```
 
 每个连接传输一个请求和一个响应：
@@ -102,7 +102,7 @@ UTF-8 JSON payload
 后续调用可以：
 
 - 用 `list_selection_contexts` 查找已保存选择；
-- 用 `get_selection_context` 重新取得实体参数和图像；
+- 用 `get_selection_context` 重新取得实体参数和原生 PDF；
 - 把 `selection_id` 传给 `run_Csharp` 或 `run_lisp`；
 - 再次调用 `inspect_selection` 更新同一个选择上下文，修订号随之增加。
 
@@ -137,19 +137,22 @@ Roslyn 使用 .NET Framework 4.8 引用程序集、目标 ZWCAD 程序集和插�
 ZWCAD 原生 `zcedEvaluateLisp` 执行并把 `ResultBuffer` 转为结构化返回值。
 `ssget`、`entsel`、`getpoint` 等交互函数因此保持正常 ZWCAD 行为。
 
-## inspect 与规范化渲染
+## inspect 与原生 PDF
 
 语义路径在插件内的只读事务中完成，返回选择的 WCS 总包围盒、公共属性以及
 直线、圆、圆弧和多段线等常见实体的几何参数。
 
-视觉路径由 MCP Server 根据这些实体数据生成两张固定风格 PNG：
+视觉路径不重绘实体。插件聚合选择实体的 WCS 包围盒，将四个角点按当前视图
+转换到 DCS，向四周增加 5% 边距并形成矩形 Window plot。
 
-1. overview：较大边距，用于理解选择对象与周边空间关系；
-2. detail：较小边距，用于观察实体、句柄和局部结构。
+打印使用 ZWCAD 原生 `PlotSettings` / `PlotEngine`：
 
-渲染使用固定长边、颜色、线宽和 WCS→图像变换，不依赖显示器分辨率、DPI、
-窗口遮挡、当前缩放或显卡设置。插件还可返回 `CapturePreviewImage` 原生预览，
-作为复杂实体和实际 CAD 显示效果的补充，但不再使用桌面截图。
+1. 优先选择 `ZWCAD PDF(High Quality Print).pc5`，其次选择
+   `DWG to PDF.pc5` 或其他 PDF 设备；
+2. 优先使用 A3 纸张，设置 `ScaleToFit`、居中和自动横竖向；
+3. 无打印对话框地生成单页 PDF；
+4. 不修改布局设置、不缩放当前视口，也不切换活动文档。
 
-当前规范化渲染器对 LINE、LWPOLYLINE、CIRCLE、ARC 做几何绘制；其他类型以
-包围盒降级显示。后续可逐步增加文字、块、填充和曲线的专用渲染器。
+因此 PDF 保留 CAD 原生的文字、尺寸、块、填充、曲线、图层、打印样式、线宽、
+遮挡顺序和代理对象显示。MCP 返回嵌入式 PDF 资源，同时在结构化结果中给出
+文件路径、设备、纸张、打印窗口和实体参数。

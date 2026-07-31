@@ -59,7 +59,7 @@ internal static class ToolDefinitions
             title = "Get a saved ZWCAD selection",
             description =
                 "Reload a persistent selection by selection_id, validate its handles, and " +
-                "return structured entities plus canonical and native preview images.",
+                "return structured entities plus a ZWCAD-native window plot PDF.",
             inputSchema = new
             {
                 type = "object",
@@ -68,7 +68,13 @@ internal static class ToolDefinitions
                     instance_id = InstanceId(),
                     document_id = DocumentId(),
                     selection_id = SelectionId(),
-                    screenshot = new { type = "boolean", @default = true },
+                    include_pdf = new
+                    {
+                        type = "boolean",
+                        description =
+                            "Plot the saved selection bounds through ZWCAD's native PDF device.",
+                        @default = true
+                    },
                     include_geometry = new { type = "boolean", @default = true },
                     include_properties = new { type = "boolean", @default = true },
                     max_entities = new
@@ -153,8 +159,8 @@ internal static class ToolDefinitions
             name = "inspect_selection",
             title = "Inspect a ZWCAD selection",
             description =
-                "Ask the engineer to select a region or entities in ZWCAD, then return both " +
-                "a PNG view and structured entity geometry/properties for multimodal understanding.",
+                "Ask the engineer to select a region or entities in ZWCAD, then return " +
+                "a native window-plot PDF plus structured entity geometry/properties.",
             inputSchema = new
             {
                 type = "object",
@@ -184,7 +190,13 @@ internal static class ToolDefinitions
                         @enum = new[] { "user_choice", "objects", "window", "crossing", "implied" },
                         @default = "user_choice"
                     },
-                    screenshot = new { type = "boolean", @default = true },
+                    include_pdf = new
+                    {
+                        type = "boolean",
+                        description =
+                            "Plot the automatic selection bounds through ZWCAD's native PDF device.",
+                        @default = true
+                    },
                     include_geometry = new { type = "boolean", @default = true },
                     include_properties = new { type = "boolean", @default = true },
                     max_entities = new

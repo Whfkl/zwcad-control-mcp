@@ -22,6 +22,7 @@ internal sealed class InstanceRegistrationHost : IDisposable
         _registrationPath = Path.Combine(directory, InstanceId + ".json");
         var registration = new InstanceRegistration
         {
+            ProtocolVersion = ControlProtocol.Version,
             InstanceId = InstanceId,
             ProcessId = process.Id,
             ProcessStartUtcTicks = startTicks,

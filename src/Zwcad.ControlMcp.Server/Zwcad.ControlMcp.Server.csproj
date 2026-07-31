@@ -4,7 +4,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <AssemblyName>zwcad-control-mcp</AssemblyName>
     <RootNamespace>Zwcad.ControlMcp.Server</RootNamespace>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,7 +17,6 @@
       ReferenceOutputAssembly="false"
       SkipGetTargetFrameworkProperties="true" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
-    <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
   </ItemGroup>
 
   <Target Name="CopyPluginForRuntime" AfterTargets="Build">
