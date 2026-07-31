@@ -2,7 +2,7 @@
 
 ## 目标
 
-0.2.0 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
+0.2.1 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
 
 ```text
 instance_id → document_id → selection_id
@@ -39,7 +39,8 @@ ZWCAD Document / Database / Editor
 ```
 
 MCP Server 不引用正在运行的 CAD 对象，插件的管道线程也不调用 ZWCAD API。
-请求先进入 FIFO 队列，再通过隐藏命令 `ZWMCPDISPATCH` 投递到 ZWCAD 的命令流。
+请求先进入 FIFO 队列；ZWCAD 的原生 `Application.Idle` 事件确认 GUI 空闲后，
+再通过隐藏命令 `ZWMCPDISPATCH` 投递到 ZWCAD 的命令流。
 这样插件可长期后台运行，而所有数据库、编辑器和交互 API 都在合法的 GUI 命令
 上下文中串行执行。
 

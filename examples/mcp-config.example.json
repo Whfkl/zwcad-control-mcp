@@ -3,7 +3,7 @@
     "zwcad-control": {
       "command": "dotnet",
       "args": [
-        "C:\\absolute\\path\\to\\zwcad-control-mcp\\artifacts\\server-0.2.0\\zwcad-control-mcp.dll"
+        "C:\\absolute\\path\\to\\zwcad-control-mcp\\artifacts\\server-0.2.1\\zwcad-control-mcp.dll"
       ]
     }
   }

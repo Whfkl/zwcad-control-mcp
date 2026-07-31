@@ -4,7 +4,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <AssemblyName>zwcad-control-mcp</AssemblyName>
     <RootNamespace>Zwcad.ControlMcp.Server</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
   </PropertyGroup>
 
   <ItemGroup>

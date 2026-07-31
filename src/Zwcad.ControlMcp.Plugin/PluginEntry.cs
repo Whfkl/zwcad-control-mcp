@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
-using System.Windows.Forms;
 using Zwcad.ControlMcp.Contracts;
 using ZwSoft.ZwCAD.Runtime;
 using CadApplication = ZwSoft.ZwCAD.ApplicationServices.Application;
@@ -21,7 +20,6 @@ public sealed class PluginEntry : IExtensionApplication
     private CadExecutionEngine? _executionEngine;
     private InstanceRegistrationHost? _instanceRegistration;
     private PipeHost? _pipeHost;
-    private Control? _uiDispatcher;
     private int _dispatchPending;
     private bool _terminated;
 
@@ -31,8 +29,7 @@ public sealed class PluginEntry : IExtensionApplication
         _current = this;
         _instanceRegistration = new InstanceRegistrationHost();
         _executionEngine = new CadExecutionEngine(_instanceRegistration.InstanceId);
-        _uiDispatcher = new Control();
-        _uiDispatcher.CreateControl();
+        CadApplication.Idle += OnCadIdle;
         _pipeHost = new PipeHost(_instanceRegistration.PipeName, Enqueue);
         _pipeHost.Start();
         PluginLog.Write("Plugin initialized; named-pipe listener is starting.");
@@ -46,13 +43,12 @@ public sealed class PluginEntry : IExtensionApplication
     {
         _terminated = true;
         AppDomain.CurrentDomain.AssemblyResolve -= ResolveLoadedAssembly;
+        CadApplication.Idle -= OnCadIdle;
         _pipeHost?.Dispose();
         _pipeHost = null;
         _instanceRegistration?.Dispose();
         _instanceRegistration = null;
         _executionEngine = null;
-        _uiDispatcher?.Dispose();
-        _uiDispatcher = null;
         _current = null;
         PluginLog.Write("Plugin terminated.");
 
@@ -119,24 +115,22 @@ public sealed class PluginEntry : IExtensionApplication
         _queue.Enqueue(workItem);
         PluginLog.Write(
             $"Request {workItem.Request.RequestId} enqueued: {workItem.Request.Operation}.");
-        PostDispatchRequest();
     }
 
-    private void PostDispatchRequest()
+    private void OnCadIdle(object sender, EventArgs eventArgs)
     {
-        var dispatcher = _uiDispatcher;
-        if (_terminated || dispatcher == null || dispatcher.IsDisposed)
+        if (_terminated || _queue.IsEmpty)
         {
             return;
         }
 
         try
         {
-            dispatcher.BeginInvoke((Action)QueueCadCommand);
+            QueueCadCommand();
         }
         catch (System.Exception exception)
         {
-            PluginLog.Write("Failed to post to the ZWCAD UI thread: " + exception);
+            PluginLog.Write("Failed to dispatch from ZWCAD Idle: " + exception);
         }
     }
 
@@ -165,7 +159,7 @@ public sealed class PluginEntry : IExtensionApplication
         {
             PluginLog.Write("Queueing ZWMCPDISPATCH in the ZWCAD command stream.");
             document.SendStringToExecute(
-                "ZWMCPDISPATCH ",
+                "ZWMCPDISPATCH\n",
                 false,
                 false,
                 false);
@@ -214,10 +208,6 @@ public sealed class PluginEntry : IExtensionApplication
         finally
         {
             Interlocked.Exchange(ref _dispatchPending, 0);
-            if (!_queue.IsEmpty)
-            {
-                PostDispatchRequest();
-            }
         }
     }
 
@@ -234,9 +224,5 @@ public sealed class PluginEntry : IExtensionApplication
         }
 
         Interlocked.Exchange(ref _dispatchPending, 0);
-        if (!_queue.IsEmpty)
-        {
-            PostDispatchRequest();
-        }
     }
 }

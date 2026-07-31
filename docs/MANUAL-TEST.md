@@ -5,9 +5,9 @@
 1. 使用 `scripts/build.ps1` 生成 Release 产物。
 2. 启动 ZWCAD 2024，并至少打开一张测试图纸。
 3. 使用 `NETLOAD` 加载
-   `artifacts\server-0.2.0\plugin\Zwcad.ControlMcp.Plugin.dll`。
+   `artifacts\server-0.2.1\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 执行 `ZWMCPSTATUS`，确认状态为“运行中”。
-5. 将 Codex MCP 配置指向 `artifacts\server-0.2.0\zwcad-control-mcp.dll`，
+5. 将 Codex MCP 配置指向 `artifacts\server-0.2.1\zwcad-control-mcp.dll`，
    然后重启 Codex。
 
 ## 实例与文档路由

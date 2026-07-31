@@ -4,7 +4,7 @@
 原型。它把 MCP 协议进程与 ZWCAD 进程内插件分离，通过当前 Windows
 用户可访问的命名管道通信。
 
-0.2.0 提供七个工具：
+0.2.1 提供七个工具：
 
 - `list_zwcad_instances`：发现所有已加载插件的 ZWCAD 进程。
 - `list_documents`：列出某实例内打开的 DWG 和活动文档。
@@ -50,8 +50,8 @@ pwsh.exe -NoProfile -File .\scripts\build.ps1 `
 构建成功后主要文件位于：
 
 ```text
-artifacts/server-0.2.0/zwcad-control-mcp.dll
-artifacts/server-0.2.0/plugin/Zwcad.ControlMcp.Plugin.dll
+artifacts/server-0.2.1/zwcad-control-mcp.dll
+artifacts/server-0.2.1/plugin/Zwcad.ControlMcp.Plugin.dll
 ```
 
 ## 在 ZWCAD 中加载
@@ -59,7 +59,7 @@ artifacts/server-0.2.0/plugin/Zwcad.ControlMcp.Plugin.dll
 1. 启动 ZWCAD 并打开一个图纸。
 2. 执行 `NETLOAD`。
 3. 选择
-   `artifacts\server-0.2.0\plugin\Zwcad.ControlMcp.Plugin.dll`。
+   `artifacts\server-0.2.1\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 命令行应显示插件已启动。
 5. 执行 `ZWMCPSTATUS` 可查看监听状态和排队数量。
 
@@ -77,7 +77,7 @@ artifacts/server-0.2.0/plugin/Zwcad.ControlMcp.Plugin.dll
     "zwcad-control": {
       "command": "dotnet",
       "args": [
-        "C:\\work\\zwcad-control-mcp\\artifacts\\server-0.2.0\\zwcad-control-mcp.dll"
+        "C:\\work\\zwcad-control-mcp\\artifacts\\server-0.2.1\\zwcad-control-mcp.dll"
       ]
     }
   }
@@ -204,7 +204,7 @@ LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。提供 `
 
 ## 当前限制
 
-- 0.2.0 仍需在 ZWCAD 2024 和 2026 完成多实例、多文档和持久化选择的
+- 0.2.1 仍需在 ZWCAD 2024 和 2026 完成多实例、多文档和持久化选择的
   GUI 冒烟测试。
 - C# 超时只能停止 MCP 等待，不能安全中止已经进入 CAD 的代码。
 - 每份不同的 C# 源码会生成一个新程序集；长时间大量运行会增加内存占用。
