@@ -6,14 +6,11 @@ namespace Zwcad.ControlMcp.Server;
 
 internal sealed class RoslynCompiler
 {
-    private readonly Lazy<IReadOnlyList<MetadataReference>> _references;
+    private readonly Dictionary<string, IReadOnlyList<MetadataReference>> _references =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _referenceLock = new();
 
-    public RoslynCompiler()
-    {
-        _references = new Lazy<IReadOnlyList<MetadataReference>>(BuildReferences);
-    }
-
-    public CompilationOutput Compile(string code)
+    public CompilationOutput Compile(string code, string? zwcadDirectory = null)
     {
         var source = $$"""
             using System;
@@ -48,7 +45,7 @@ internal sealed class RoslynCompiler
         var compilation = CSharpCompilation.Create(
             "ZwcadControlScript_" + Guid.NewGuid().ToString("N"),
             new[] { syntaxTree },
-            _references.Value,
+            GetReferences(zwcadDirectory),
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 optimizationLevel: OptimizationLevel.Release,
@@ -83,7 +80,25 @@ internal sealed class RoslynCompiler
         };
     }
 
-    private static IReadOnlyList<MetadataReference> BuildReferences()
+    private IReadOnlyList<MetadataReference> GetReferences(string? zwcadDirectory)
+    {
+        var directory = string.IsNullOrWhiteSpace(zwcadDirectory)
+            ? LocateZwcadDirectory()
+            : Path.GetFullPath(zwcadDirectory);
+        lock (_referenceLock)
+        {
+            if (!_references.TryGetValue(directory, out var references))
+            {
+                references = BuildReferences(directory);
+                _references[directory] = references;
+            }
+
+            return references;
+        }
+    }
+
+    private static IReadOnlyList<MetadataReference> BuildReferences(
+        string zwcadDirectory)
     {
         var frameworkDirectory = Environment.GetEnvironmentVariable("NET48_REFERENCE_DIR")
                                  ?? @"C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8";
@@ -93,7 +108,6 @@ internal sealed class RoslynCompiler
                 $"The .NET Framework 4.8 reference directory was not found: {frameworkDirectory}");
         }
 
-        var zwcadDirectory = LocateZwcadDirectory();
         var pluginAssembly = LocatePluginAssembly();
         var contractAssembly = Path.Combine(
             Path.GetDirectoryName(pluginAssembly)!,

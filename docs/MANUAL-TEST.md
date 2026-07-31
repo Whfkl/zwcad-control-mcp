@@ -3,8 +3,9 @@
 ## 准备
 
 1. 使用 `scripts/build.ps1` 生成 Release 产物。
-2. 启动 ZWCAD 2026 并新建空白图纸。
-3. 使用 `NETLOAD` 加载发布目录中的插件。
+2. 启动待测的 ZWCAD 版本并新建空白图纸。
+3. 使用 `NETLOAD` 加载主版本匹配的插件，例如 ZWCAD 2024 使用
+   `plugin-2024\Zwcad.ControlMcp.Plugin.dll`。
 4. 执行 `ZWMCPSTATUS`，确认状态为“运行中”。
 5. 从 MCP 客户端连接发布目录中的服务器。
 
@@ -59,7 +60,8 @@ return result.Value.Count;
   "selection_mode": "user_choice",
   "screenshot": true,
   "include_geometry": true,
-  "include_properties": true
+  "include_properties": true,
+  "user_interaction_timeout_ms": 60000
 }
 ```
 
@@ -67,8 +69,13 @@ return result.Value.Count;
 
 - 工具等待用户选择；
 - 返回 PNG；
+- 返回 `screenshot_captured: true`、有效的 `screenshot_path` 和正的
+  `screenshot_png_bytes`；
 - `structuredContent.entity_count` 与选择数量一致；
 - 实体包含句柄、类型、图层和包围盒；
 - 当前视口缩放和中心不发生变化；
 - 用户按 Esc 时返回 `cancelled_by_user`。
+- 超时后自动取消选择提示，GUI 和后续 MCP 请求均可继续使用。
 
+预先选择实体后，再用 `selection_mode: "implied"` 调用一次。预期直接读取
+预选集；没有预选实体时应立即返回失败，不应打开新的选择提示。

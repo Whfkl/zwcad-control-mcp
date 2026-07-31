@@ -29,6 +29,15 @@ internal sealed class SelectionSnapshot
 
     [DataMember(Name = "entities", Order = 8)]
     public List<EntitySnapshot> Entities { get; set; } = new List<EntitySnapshot>();
+
+    [DataMember(Name = "screenshot_captured", Order = 9)]
+    public bool ScreenshotCaptured { get; set; }
+
+    [DataMember(Name = "screenshot_path", Order = 10, EmitDefaultValue = false)]
+    public string? ScreenshotPath { get; set; }
+
+    [DataMember(Name = "screenshot_png_bytes", Order = 11)]
+    public int ScreenshotPngBytes { get; set; }
 }
 
 [DataContract]

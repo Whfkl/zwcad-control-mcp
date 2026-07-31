@@ -124,7 +124,7 @@ internal sealed class McpServer
             {
                 name = "zwcad-control-mcp",
                 title = "ZWCAD Control MCP",
-                version = "0.1.3",
+                version = "0.1.4",
                 description = "Interactive ZWCAD control through C#, LISP, and multimodal selection inspection."
             }
         };
@@ -152,7 +152,30 @@ internal sealed class McpServer
             case "run_Csharp":
             {
                 var code = RequiredString(arguments, "code");
-                var compilation = _compiler.Compile(code);
+                var runtime = await _pipeClient.SendAsync(
+                        new CadRequest
+                        {
+                            RequestId = Guid.NewGuid().ToString("N"),
+                            Operation = "get_runtime_info"
+                        },
+                        TimeSpan.FromSeconds(10),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                if (runtime.Status != "completed" ||
+                    string.IsNullOrWhiteSpace(runtime.CadInstallDirectory))
+                {
+                    return ToolError(
+                        "Cannot determine the active ZWCAD runtime.",
+                        new
+                        {
+                            status = runtime.Status,
+                            message = runtime.Message
+                        });
+                }
+
+                var compilation = _compiler.Compile(
+                    code,
+                    runtime.CadInstallDirectory);
                 if (!compilation.Success)
                 {
                     return ToolError(
@@ -190,7 +213,12 @@ internal sealed class McpServer
                     OptionalInteger(arguments, "max_entities", 500),
                     1,
                     5000);
-                timeout = ReadTimeout(arguments, "user_interaction_timeout_ms", 600_000);
+                var interactionTimeout = ReadTimeoutMilliseconds(
+                    arguments,
+                    "user_interaction_timeout_ms",
+                    600_000);
+                request.InteractionTimeoutMs = interactionTimeout;
+                timeout = TimeSpan.FromMilliseconds(interactionTimeout + 5_000L);
                 break;
             default:
                 throw new McpException(-32602, $"Unknown tool: {name}");
@@ -356,9 +384,18 @@ internal sealed class McpServer
         string property,
         int defaultMilliseconds)
     {
-        var milliseconds = OptionalInteger(arguments, property, defaultMilliseconds);
-        return TimeSpan.FromMilliseconds(Math.Clamp(milliseconds, 1_000, 900_000));
+        return TimeSpan.FromMilliseconds(
+            ReadTimeoutMilliseconds(arguments, property, defaultMilliseconds));
     }
+
+    private static int ReadTimeoutMilliseconds(
+        JsonElement arguments,
+        string property,
+        int defaultMilliseconds) =>
+        Math.Clamp(
+            OptionalInteger(arguments, property, defaultMilliseconds),
+            1_000,
+            900_000);
 }
 
 internal sealed class McpException : Exception

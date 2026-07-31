@@ -49,6 +49,9 @@ public sealed class CadRequest
 
     [DataMember(Name = "max_entities", Order = 12)]
     public int MaxEntities { get; set; } = 500;
+
+    [DataMember(Name = "interaction_timeout_ms", Order = 13)]
+    public int InteractionTimeoutMs { get; set; } = 600000;
 }
 
 [DataContract]
@@ -86,6 +89,9 @@ public sealed class CadResponse
 
     [DataMember(Name = "document", Order = 11, EmitDefaultValue = false)]
     public string? Document { get; set; }
+
+    [DataMember(Name = "cad_install_directory", Order = 12, EmitDefaultValue = false)]
+    public string? CadInstallDirectory { get; set; }
 }
 
 [DataContract]

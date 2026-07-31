@@ -41,6 +41,13 @@ internal sealed class CadExecutionEngine
                 case "inspect_selection":
                     response = _selectionInspector.Inspect(request, document);
                     break;
+                case "get_runtime_info":
+                    response = new CadResponse
+                    {
+                        RequestId = request.RequestId,
+                        Status = "completed"
+                    };
+                    break;
                 default:
                     response = Failure(
                         request,
@@ -53,6 +60,8 @@ internal sealed class CadExecutionEngine
             response.ElapsedMilliseconds = stopwatch.ElapsedMilliseconds;
             response.Document = document.Name;
             response.CadVersion = typeof(CadApplication).Assembly.GetName().Version?.ToString();
+            response.CadInstallDirectory = System.IO.Path.GetDirectoryName(
+                typeof(CadApplication).Assembly.Location);
             return response;
         }
         catch (System.Exception exception)

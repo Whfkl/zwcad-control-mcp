@@ -89,7 +89,9 @@ public sealed class PluginEntry : IExtensionApplication
             $"\n[ZWCAD Control MCP] 监听状态：{(current == null || current._terminated ? "已停止" : "运行中")}，等待请求：{current?._queue.Count ?? 0}。");
     }
 
-    [CommandMethod("ZWMCPDISPATCH", CommandFlags.NoHistory)]
+    [CommandMethod(
+        "ZWMCPDISPATCH",
+        CommandFlags.NoHistory | CommandFlags.UsePickSet)]
     public static void DispatchQueuedRequest()
     {
         _current?.ExecuteNextInCommandContext();

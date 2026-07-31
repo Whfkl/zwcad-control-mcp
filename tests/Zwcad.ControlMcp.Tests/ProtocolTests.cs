@@ -14,13 +14,15 @@ public sealed class ProtocolTests
         {
             RequestId = "request-1",
             Operation = "inspect_selection",
-            IncludeGeometry = true
+            IncludeGeometry = true,
+            InteractionTimeoutMs = 12345
         };
 
         var json = JsonSerializer.Serialize(request, IpcJson.Options);
 
         Assert.Contains("\"request_id\":\"request-1\"", json);
         Assert.Contains("\"include_geometry\":true", json);
+        Assert.Contains("\"interaction_timeout_ms\":12345", json);
     }
 
     [Fact]

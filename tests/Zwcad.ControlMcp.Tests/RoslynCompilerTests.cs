@@ -34,6 +34,27 @@ public sealed class RoslynCompilerTests
         Assert.NotEmpty(result.Assembly!);
     }
 
+    [Fact]
+    public void CompilesCodeAgainstInstalledZwcad2024Runtime()
+    {
+        const string zwcad2024 =
+            @"C:\Program Files\ZWSOFT\ZWCAD 2024";
+        if (!File.Exists(Path.Combine(zwcad2024, "ZwManaged.dll")))
+        {
+            return;
+        }
+
+        var result = new RoslynCompiler().Compile(
+            "return Cad.Document.Name;",
+            zwcad2024);
+
+        Assert.True(
+            result.Success,
+            string.Join(
+                Environment.NewLine,
+                result.Diagnostics.Select(item => $"{item.Id}: {item.Message}")));
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

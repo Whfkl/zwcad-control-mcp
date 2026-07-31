@@ -15,16 +15,18 @@
 等 ZWCAD 空闲后才进入正式命令上下文。代码调用 `GetSelection`、`ssget`、
 `getpoint` 等函数时，工具异步等待工程师完成操作或按 Esc 取消。
 
-## 当前目标环境
+## 目标环境与版本兼容
 
 - Windows
-- ZWCAD 2026
+- ZWCAD 2023、2024、2025、2026（插件必须针对对应主版本构建）
 - ZWCAD 插件：.NET Framework 4.8
 - MCP Server：.NET 8
 - 构建 SDK：.NET SDK 10.0.302
 
-代码已经使用本机 ZWCAD 2026 的 `ZwManaged.dll` 和
-`ZwDatabaseMgd.dll` 完成编译验证。ZWCAD 2024/2025 的适配尚未完成。
+ZWCAD 托管程序集的版本号随主版本变化，因此不承诺用同一份插件 DLL
+跨主版本加载。构建脚本会探测本机已安装的 2023–2026 版本，并为每个版本
+生成独立插件。本项目已使用本机 ZWCAD 2024 和 2026 SDK 完成编译验证；
+2023 需要在安装了 ZWCAD 2023 的机器上执行同一构建脚本后验证。
 
 ## 构建
 
@@ -41,20 +43,32 @@ pwsh.exe -NoProfile -File .\scripts\build.ps1 `
   -ZwcadDir 'C:\Program Files\ZWSOFT\ZWCAD 2026'
 ```
 
+为未安装在标准目录中的版本生成兼容插件：
+
+```powershell
+pwsh.exe -NoProfile -File .\scripts\build.ps1 `
+  -ZwcadDir 'C:\Program Files\ZWSOFT\ZWCAD 2026' `
+  -CompatibilityZwcadDirs @(
+    'C:\Program Files\ZWSOFT\ZWCAD 2023',
+    'C:\Program Files\ZWSOFT\ZWCAD 2024'
+  )
+```
+
 构建成功后主要文件位于：
 
 ```text
-artifacts/server-0.1.1/zwcad-control-mcp.dll
-artifacts/server-0.1.1/plugin/Zwcad.ControlMcp.Plugin.dll
-artifacts/server-0.1.1/plugin/Zwcad.ControlMcp.Contracts.dll
+artifacts/server-0.1.4/zwcad-control-mcp.dll
+artifacts/server-0.1.4/plugin/Zwcad.ControlMcp.Plugin.dll
+artifacts/server-0.1.4/plugin-2024/Zwcad.ControlMcp.Plugin.dll
+artifacts/server-0.1.4/plugin-2026/Zwcad.ControlMcp.Plugin.dll
 ```
 
 ## 在 ZWCAD 中加载
 
 1. 启动 ZWCAD 并打开一个图纸。
 2. 执行 `NETLOAD`。
-3. 选择
-   `artifacts\server-0.1.1\plugin\Zwcad.ControlMcp.Plugin.dll`。
+3. 选择与 ZWCAD 主版本一致的插件，例如
+   `artifacts\server-0.1.4\plugin-2024\Zwcad.ControlMcp.Plugin.dll`。
 4. 命令行应显示插件已启动。
 5. 执行 `ZWMCPSTATUS` 可查看监听状态和排队数量。
 
@@ -72,11 +86,8 @@ artifacts/server-0.1.1/plugin/Zwcad.ControlMcp.Contracts.dll
     "zwcad-control": {
       "command": "dotnet",
       "args": [
-        "C:\\work\\zwcad-control-mcp\\artifacts\\server-0.1.1\\zwcad-control-mcp.dll"
-      ],
-      "env": {
-        "ZWCAD_DIR": "C:\\Program Files\\ZWSOFT\\ZWCAD 2026"
-      }
+        "C:\\work\\zwcad-control-mcp\\artifacts\\server-0.1.4\\zwcad-control-mcp.dll"
+      ]
     }
   }
 }
@@ -120,8 +131,8 @@ Cad.WriteLine(...)
   nil)
 ```
 
-MCP Server 会把多条表达式包裹在一个 `progn` 中，通过 ZWCAD 的
-`read` 和 `eval` 求值，并返回 `ResultBuffer` 的结构化快照。
+MCP Server 会把多条表达式包裹在一个 `progn` 中，通过 ZWCAD 原生
+LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。
 
 ### inspect_selection
 
@@ -142,11 +153,12 @@ MCP Server 会把多条表达式包裹在一个 `progn` 中，通过 ZWCAD 的
 - `user_choice` / `objects`：标准 ZWCAD 选择流程；
 - `window`：用户指定两个角点，窗口选择；
 - `crossing`：用户指定两个角点，交叉窗口选择；
-- `implied`：优先读取预选实体，没有预选时回退到标准选择。
+- `implied`：只读取预选实体；没有预选时立即返回失败，不会意外打开选择提示。
 
 返回结果包含：
 
 - 一个 PNG 图像内容块；
+- PNG 的本地后备路径和字节数，便于 MCP 客户端不显示图像块时再次读取；
 - 选择数量、WCS 包围盒和图形单位；
 - 实体句柄、DXF 类型、图层、颜色、线型、可见性；
 - 常见直线、圆、圆弧、多段线、文字和块参照的几何参数。
@@ -162,7 +174,8 @@ MCP Server 会把多条表达式包裹在一个 `progn` 中，通过 ZWCAD 的
 | `NET48_REFERENCE_DIR` | .NET Framework 4.8 引用程序集目录 |
 | `ZWCAD_CONTROL_PLUGIN_PATH` | Roslyn 编译时使用的插件程序集绝对路径 |
 
-正常通过构建脚本发布时，只需配置 `ZWCAD_DIR`。
+0.1.4 起，`run_Csharp` 会先向已加载插件查询实际 ZWCAD 安装目录，再选择
+匹配的 Roslyn 引用；通常不再需要配置 `ZWCAD_DIR`。
 
 ## 安全边界
 
@@ -178,8 +191,8 @@ MCP Server 会把多条表达式包裹在一个 `progn` 中，通过 ZWCAD 的
 
 ## 当前限制
 
-- 尚未在自动化环境中完成真实 ZWCAD GUI 端到端测试，需要人工执行
-  `NETLOAD` 后验证三项工具。
+- 已在 ZWCAD 2026 完成 C#、LISP、绘图和实体检查端到端验证；ZWCAD 2024
+  已完成针对其 SDK 的独立编译，仍需执行 GUI 端到端验证；2023 尚未实机验证。
 - C# 超时只能停止 MCP 等待，不能安全中止已经进入 CAD 的代码。
 - 每份不同的 C# 源码会生成一个新程序集；长时间大量运行会增加内存占用。
 - `inspect_selection` 初版只序列化常见实体类型，其余实体仍返回公共属性和包围盒。

@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using Zwcad.ControlMcp.Contracts;
 using ZwSoft.ZwCAD.DatabaseServices;
@@ -20,7 +23,22 @@ internal sealed class SelectionInspector
     public CadResponse Inspect(CadRequest request, CadDocument document)
     {
         var editor = document.Editor;
-        var selection = AcquireSelection(editor, request);
+        SelectionAcquireResult selection;
+        using (var timeout = new SelectionPromptTimeout(
+                   request.InteractionTimeoutMs))
+        {
+            selection = AcquireSelection(editor, request);
+            if (timeout.IsExpired)
+            {
+                return new CadResponse
+                {
+                    RequestId = request.RequestId,
+                    Status = "timeout",
+                    Message = "The ZWCAD selection prompt timed out and was cancelled."
+                };
+            }
+        }
+
         if (selection.Status == PromptStatus.Cancel)
         {
             return new CadResponse
@@ -51,7 +69,7 @@ internal sealed class SelectionInspector
         };
 
         Extents3d? aggregateBounds = null;
-        using (var transaction = document.Database.TransactionManager.StartOpenCloseTransaction())
+        using (var transaction = document.Database.TransactionManager.StartTransaction())
         {
             var serializedCount = 0;
             foreach (var objectId in objectIds)
@@ -94,10 +112,16 @@ internal sealed class SelectionInspector
             snapshot.BoundsWcs = ToBounds(aggregateBounds.Value);
         }
 
-        string? imageBase64 = null;
+        SelectionCapture? capture = null;
         if (request.Screenshot)
         {
-            imageBase64 = CaptureSelectionImage(document, aggregateBounds);
+            capture = CaptureSelectionImage(
+                document,
+                aggregateBounds,
+                request.RequestId);
+            snapshot.ScreenshotCaptured = capture != null;
+            snapshot.ScreenshotPath = capture?.Path;
+            snapshot.ScreenshotPngBytes = capture?.PngBytes.Length ?? 0;
         }
 
         return new CadResponse
@@ -106,8 +130,10 @@ internal sealed class SelectionInspector
             Status = "completed",
             Message = $"Selected {objectIds.Length} entities.",
             ResultJson = WireJson.Serialize(snapshot),
-            ImageBase64 = imageBase64,
-            ImageMimeType = imageBase64 == null ? null : "image/png"
+            ImageBase64 = capture == null
+                ? null
+                : Convert.ToBase64String(capture.PngBytes),
+            ImageMimeType = capture == null ? null : "image/png"
         };
     }
 
@@ -121,10 +147,7 @@ internal sealed class SelectionInspector
         if (mode == "implied")
         {
             var implied = editor.SelectImplied();
-            if (implied.Status == PromptStatus.OK)
-            {
-                return new SelectionAcquireResult(implied.Status, implied.Value);
-            }
+            return new SelectionAcquireResult(implied.Status, implied.Value);
         }
 
         if (mode == "window" || mode == "crossing")
@@ -268,7 +291,10 @@ internal sealed class SelectionInspector
         }
     }
 
-    private static string? CaptureSelectionImage(CadDocument document, Extents3d? bounds)
+    private static SelectionCapture? CaptureSelectionImage(
+        CadDocument document,
+        Extents3d? bounds,
+        string requestId)
     {
         try
         {
@@ -287,17 +313,27 @@ internal sealed class SelectionInspector
                             CopyPixelOperation.SourceCopy);
                     }
 
-                    return ToPngBase64(bitmap);
+                    return SaveCapture(bitmap, requestId);
                 }
             }
         }
-        catch
+        catch (System.Exception exception)
         {
-            // Some graphics drivers do not permit CopyFromScreen; use CAD preview.
+            PluginLog.Write(
+                "Screen-region capture failed; falling back to CAD preview: " +
+                exception);
         }
 
-        using var preview = document.CapturePreviewImage(1280, 800);
-        return preview == null ? null : ToPngBase64(preview);
+        try
+        {
+            using var preview = document.CapturePreviewImage(1280, 800);
+            return preview == null ? null : SaveCapture(preview, requestId);
+        }
+        catch (System.Exception exception)
+        {
+            PluginLog.Write("CAD preview capture failed: " + exception);
+            return null;
+        }
     }
 
     private static Rectangle ProjectToScreen(Editor editor, Extents3d bounds)
@@ -317,10 +353,10 @@ internal sealed class SelectionInspector
         };
         var viewport = Convert.ToInt32(CadApplication.GetSystemVariable("CVPORT"));
         var projected = corners.Select(point => editor.PointToScreen(point, viewport)).ToArray();
-        var left = (int)Math.Floor(projected.Min(point => point.X)) - 24;
-        var top = (int)Math.Floor(projected.Min(point => point.Y)) - 24;
-        var right = (int)Math.Ceiling(projected.Max(point => point.X)) + 24;
-        var bottom = (int)Math.Ceiling(projected.Max(point => point.Y)) + 24;
+        var left = (int)Math.Floor((double)projected.Min(point => point.X)) - 24;
+        var top = (int)Math.Floor((double)projected.Min(point => point.Y)) - 24;
+        var right = (int)Math.Ceiling((double)projected.Max(point => point.X)) + 24;
+        var bottom = (int)Math.Ceiling((double)projected.Max(point => point.Y)) + 24;
 
         var virtualScreen = SystemInformation.VirtualScreen;
         left = Math.Max(left, virtualScreen.Left);
@@ -330,11 +366,23 @@ internal sealed class SelectionInspector
         return Rectangle.FromLTRB(left, top, right, bottom);
     }
 
-    private static string ToPngBase64(System.Drawing.Image image)
+    private static SelectionCapture SaveCapture(
+        System.Drawing.Image image,
+        string requestId)
     {
         using var stream = new MemoryStream();
         image.Save(stream, ImageFormat.Png);
-        return Convert.ToBase64String(stream.ToArray());
+        var bytes = stream.ToArray();
+        var captureDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ZwcadControlMcp",
+            "captures");
+        Directory.CreateDirectory(captureDirectory);
+        var path = Path.Combine(captureDirectory, requestId + ".png");
+        File.WriteAllBytes(path, bytes);
+        PluginLog.Write(
+            $"Selection screenshot captured: {path} ({bytes.Length} bytes).");
+        return new SelectionCapture(path, bytes);
     }
 
     private static BoundsSnapshot ToBounds(Extents3d extents) =>
@@ -381,5 +429,76 @@ internal sealed class SelectionInspector
         public PromptStatus Status { get; }
 
         public SelectionSet? Selection { get; }
+    }
+
+    private sealed class SelectionCapture
+    {
+        public SelectionCapture(string path, byte[] pngBytes)
+        {
+            Path = path;
+            PngBytes = pngBytes;
+        }
+
+        public string Path { get; }
+
+        public byte[] PngBytes { get; }
+    }
+
+    private sealed class SelectionPromptTimeout : IDisposable
+    {
+        private const uint WmKeyDown = 0x0100;
+        private const uint WmKeyUp = 0x0101;
+        private static readonly IntPtr EscapeKey = new IntPtr(0x1B);
+        private readonly System.Threading.Timer? _timer;
+        // 0 = active, 1 = expired, 2 = completed/disposed.
+        private int _state;
+
+        public SelectionPromptTimeout(int timeoutMilliseconds)
+        {
+            if (timeoutMilliseconds > 0)
+            {
+                _timer = new System.Threading.Timer(
+                    CancelSelection,
+                    null,
+                    timeoutMilliseconds,
+                    Timeout.Infinite);
+            }
+        }
+
+        public bool IsExpired => Volatile.Read(ref _state) == 1;
+
+        public void Dispose()
+        {
+            Interlocked.CompareExchange(ref _state, 2, 0);
+            _timer?.Dispose();
+        }
+
+        private void CancelSelection(object? state)
+        {
+            if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
+            {
+                return;
+            }
+
+            var window = Process.GetCurrentProcess().MainWindowHandle;
+            if (window == IntPtr.Zero)
+            {
+                PluginLog.Write(
+                    "Selection timeout elapsed, but the ZWCAD window handle was unavailable.");
+                return;
+            }
+
+            PostMessage(window, WmKeyDown, EscapeKey, IntPtr.Zero);
+            PostMessage(window, WmKeyUp, EscapeKey, IntPtr.Zero);
+            PluginLog.Write("Selection timeout elapsed; Escape was posted to ZWCAD.");
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool PostMessage(
+            IntPtr window,
+            uint message,
+            IntPtr wParam,
+            IntPtr lParam);
     }
 }
