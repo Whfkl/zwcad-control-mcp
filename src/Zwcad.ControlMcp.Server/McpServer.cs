@@ -1,0 +1,364 @@
+using System.IO.Pipes;
+using System.Text.Json;
+using Zwcad.ControlMcp.Contracts;
+
+namespace Zwcad.ControlMcp.Server;
+
+internal sealed class McpServer
+{
+    private static readonly string[] SupportedProtocolVersions =
+    {
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26",
+        "2024-11-05"
+    };
+
+    private readonly TextReader _input;
+    private readonly TextWriter _output;
+    private readonly CadPipeClient _pipeClient = new();
+    private readonly RoslynCompiler _compiler = new();
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
+
+    public McpServer(TextReader input, TextWriter output)
+    {
+        _input = input;
+        _output = output;
+    }
+
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var line = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            if (line == null)
+            {
+                break;
+            }
+
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            _ = ProcessLineAsync(line, cancellationToken);
+        }
+    }
+
+    private async Task ProcessLineAsync(string line, CancellationToken cancellationToken)
+    {
+        JsonElement? id = null;
+        try
+        {
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            if (root.TryGetProperty("id", out var idElement))
+            {
+                id = idElement.Clone();
+            }
+
+            var method = root.GetProperty("method").GetString() ?? string.Empty;
+            if (id == null)
+            {
+                return;
+            }
+
+            object result = method switch
+            {
+                "initialize" => HandleInitialize(root),
+                "ping" => new { },
+                "tools/list" => new { tools = ToolDefinitions.All },
+                "tools/call" => await HandleToolCallAsync(root, cancellationToken)
+                    .ConfigureAwait(false),
+                _ => throw new McpException(-32601, $"Method not found: {method}")
+            };
+            await WriteResultAsync(id.Value, result, cancellationToken).ConfigureAwait(false);
+        }
+        catch (McpException exception)
+        {
+            if (id.HasValue)
+            {
+                await WriteErrorAsync(
+                        id.Value,
+                        exception.Code,
+                        exception.Message,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception)
+        {
+            if (id.HasValue)
+            {
+                await WriteErrorAsync(id.Value, -32603, exception.Message, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static object HandleInitialize(JsonElement root)
+    {
+        var requested = root
+            .GetProperty("params")
+            .GetProperty("protocolVersion")
+            .GetString();
+        var protocolVersion = requested != null &&
+                              SupportedProtocolVersions.Contains(requested)
+            ? requested
+            : SupportedProtocolVersions[0];
+        return new
+        {
+            protocolVersion,
+            capabilities = new
+            {
+                tools = new { listChanged = false }
+            },
+            serverInfo = new
+            {
+                name = "zwcad-control-mcp",
+                title = "ZWCAD Control MCP",
+                version = "0.1.0",
+                description = "Interactive ZWCAD control through C#, LISP, and multimodal selection inspection."
+            }
+        };
+    }
+
+    private async Task<object> HandleToolCallAsync(
+        JsonElement root,
+        CancellationToken cancellationToken)
+    {
+        var parameters = root.GetProperty("params");
+        var name = parameters.GetProperty("name").GetString()
+                   ?? throw new McpException(-32602, "Tool name is required.");
+        var arguments = parameters.TryGetProperty("arguments", out var argumentElement)
+            ? argumentElement
+            : default;
+
+        var request = new CadRequest
+        {
+            RequestId = Guid.NewGuid().ToString("N")
+        };
+        var timeout = TimeSpan.FromSeconds(30);
+
+        switch (name)
+        {
+            case "run_Csharp":
+            {
+                var code = RequiredString(arguments, "code");
+                var compilation = _compiler.Compile(code);
+                if (!compilation.Success)
+                {
+                    return ToolError(
+                        "C# compilation failed.",
+                        new
+                        {
+                            status = "compile_error",
+                            diagnostics = compilation.Diagnostics
+                        });
+                }
+
+                request.Operation = "run_csharp";
+                request.Code = code;
+                request.AssemblyBase64 = Convert.ToBase64String(compilation.Assembly!);
+                timeout = ReadTimeout(arguments, "timeout_ms", 30_000);
+                break;
+            }
+            case "run_lisp":
+                request.Operation = "run_lisp";
+                request.Code = RequiredString(arguments, "code");
+                timeout = ReadTimeout(arguments, "timeout_ms", 30_000);
+                break;
+            case "inspect_selection":
+                request.Operation = "inspect_selection";
+                request.Prompt = OptionalString(arguments, "prompt")
+                                 ?? "请选择需要 AI 理解的区域或实体";
+                request.SelectionMode = OptionalString(arguments, "selection_mode")
+                                        ?? "user_choice";
+                request.Screenshot = OptionalBoolean(arguments, "screenshot", true);
+                request.IncludeGeometry =
+                    OptionalBoolean(arguments, "include_geometry", true);
+                request.IncludeProperties =
+                    OptionalBoolean(arguments, "include_properties", true);
+                request.MaxEntities = OptionalInteger(arguments, "max_entities", 500);
+                timeout = ReadTimeout(arguments, "user_interaction_timeout_ms", 600_000);
+                break;
+            default:
+                throw new McpException(-32602, $"Unknown tool: {name}");
+        }
+
+        try
+        {
+            var response = await _pipeClient
+                .SendAsync(request, timeout, cancellationToken)
+                .ConfigureAwait(false);
+            return ToToolResult(response);
+        }
+        catch (TimeoutException)
+        {
+            return ToolError(
+                "Timed out while connecting to the ZWCAD plugin.",
+                new { status = "cad_unavailable" });
+        }
+        catch (OperationCanceledException)
+        {
+            return ToolError(
+                "The ZWCAD operation timed out or was cancelled.",
+                new { status = "timeout" });
+        }
+        catch (IOException exception)
+        {
+            return ToolError(
+                "Cannot communicate with ZWCAD. Load Zwcad.ControlMcp.Plugin.dll with NETLOAD.",
+                new { status = "cad_unavailable", detail = exception.Message });
+        }
+    }
+
+    private static object ToToolResult(CadResponse response)
+    {
+        var content = new List<object>
+        {
+            new
+            {
+                type = "text",
+                text = response.Message ??
+                       $"ZWCAD operation finished with status {response.Status}."
+            }
+        };
+        if (!string.IsNullOrWhiteSpace(response.ImageBase64))
+        {
+            content.Add(new
+            {
+                type = "image",
+                data = response.ImageBase64,
+                mimeType = response.ImageMimeType ?? "image/png"
+            });
+        }
+
+        JsonElement structured;
+        if (!string.IsNullOrWhiteSpace(response.ResultJson))
+        {
+            using var parsed = JsonDocument.Parse(response.ResultJson);
+            structured = parsed.RootElement.Clone();
+        }
+        else
+        {
+            structured = JsonSerializer.SerializeToElement(
+                new
+                {
+                    status = response.Status,
+                    message = response.Message,
+                    elapsed_ms = response.ElapsedMilliseconds,
+                    document = response.Document,
+                    output = response.Output
+                },
+                ServerJson.Options);
+        }
+
+        return new
+        {
+            content,
+            structuredContent = structured,
+            isError = response.Status != "completed"
+        };
+    }
+
+    private static object ToolError(string message, object structuredContent) =>
+        new
+        {
+            content = new[] { new { type = "text", text = message } },
+            structuredContent,
+            isError = true
+        };
+
+    private async Task WriteResultAsync(
+        JsonElement id,
+        object result,
+        CancellationToken cancellationToken)
+    {
+        await WriteAsync(new { jsonrpc = "2.0", id, result }, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task WriteErrorAsync(
+        JsonElement id,
+        int code,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        await WriteAsync(
+                new { jsonrpc = "2.0", id, error = new { code, message } },
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task WriteAsync(object value, CancellationToken cancellationToken)
+    {
+        var json = JsonSerializer.Serialize(value, ServerJson.Options);
+        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _output.WriteLineAsync(json).ConfigureAwait(false);
+            await _output.FlushAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    private static string RequiredString(JsonElement arguments, string property)
+    {
+        var value = OptionalString(arguments, property);
+        return string.IsNullOrWhiteSpace(value)
+            ? throw new McpException(-32602, $"'{property}' is required.")
+            : value;
+    }
+
+    private static string? OptionalString(JsonElement arguments, string property) =>
+        arguments.ValueKind == JsonValueKind.Object &&
+        arguments.TryGetProperty(property, out var value) &&
+        value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static bool OptionalBoolean(
+        JsonElement arguments,
+        string property,
+        bool defaultValue) =>
+        arguments.ValueKind == JsonValueKind.Object &&
+        arguments.TryGetProperty(property, out var value) &&
+        value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : defaultValue;
+
+    private static int OptionalInteger(
+        JsonElement arguments,
+        string property,
+        int defaultValue) =>
+        arguments.ValueKind == JsonValueKind.Object &&
+        arguments.TryGetProperty(property, out var value) &&
+        value.TryGetInt32(out var result)
+            ? result
+            : defaultValue;
+
+    private static TimeSpan ReadTimeout(
+        JsonElement arguments,
+        string property,
+        int defaultMilliseconds)
+    {
+        var milliseconds = OptionalInteger(arguments, property, defaultMilliseconds);
+        return TimeSpan.FromMilliseconds(Math.Clamp(milliseconds, 1_000, 900_000));
+    }
+}
+
+internal sealed class McpException : Exception
+{
+    public McpException(int code, string message)
+        : base(message)
+    {
+        Code = code;
+    }
+
+    public int Code { get; }
+}
+

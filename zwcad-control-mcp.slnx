@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/Zwcad.ControlMcp.Contracts/Zwcad.ControlMcp.Contracts.csproj" />
+  <Project Path="src/Zwcad.ControlMcp.Plugin/Zwcad.ControlMcp.Plugin.csproj" />
+  <Project Path="src/Zwcad.ControlMcp.Server/Zwcad.ControlMcp.Server.csproj" />
+  <Project Path="tests/Zwcad.ControlMcp.Tests/Zwcad.ControlMcp.Tests.csproj" />
+</Solution>
+

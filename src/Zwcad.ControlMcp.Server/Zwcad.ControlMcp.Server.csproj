@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>zwcad-control-mcp</AssemblyName>
+    <RootNamespace>Zwcad.ControlMcp.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Zwcad.ControlMcp.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <ProjectReference Include="..\Zwcad.ControlMcp.Contracts\Zwcad.ControlMcp.Contracts.csproj" />
+    <ProjectReference
+      Include="..\Zwcad.ControlMcp.Plugin\Zwcad.ControlMcp.Plugin.csproj"
+      ReferenceOutputAssembly="false"
+      SkipGetTargetFrameworkProperties="true" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+  </ItemGroup>
+
+  <Target Name="CopyPluginForRuntime" AfterTargets="Build">
+    <ItemGroup>
+      <PluginFiles Include="..\Zwcad.ControlMcp.Plugin\bin\$(Configuration)\net48\Zwcad.ControlMcp.Plugin.dll" />
+      <PluginFiles Include="..\Zwcad.ControlMcp.Plugin\bin\$(Configuration)\net48\Zwcad.ControlMcp.Contracts.dll" />
+    </ItemGroup>
+    <Copy
+      SourceFiles="@(PluginFiles)"
+      DestinationFolder="$(OutputPath)plugin"
+      SkipUnchangedFiles="true"
+      Condition="Exists('%(PluginFiles.FullPath)')" />
+  </Target>
+</Project>
