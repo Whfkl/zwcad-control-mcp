@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 using Zwcad.ControlMcp.Contracts;
@@ -24,6 +26,7 @@ public sealed class PluginEntry : IExtensionApplication
 
     public void Initialize()
     {
+        AppDomain.CurrentDomain.AssemblyResolve += ResolveLoadedAssembly;
         _current = this;
         _uiDispatcher = new Control();
         _uiDispatcher.CreateControl();
@@ -39,6 +42,7 @@ public sealed class PluginEntry : IExtensionApplication
     public void Terminate()
     {
         _terminated = true;
+        AppDomain.CurrentDomain.AssemblyResolve -= ResolveLoadedAssembly;
         _pipeHost?.Dispose();
         _pipeHost = null;
         _uiDispatcher?.Dispose();
@@ -55,6 +59,25 @@ public sealed class PluginEntry : IExtensionApplication
                 Message = "ZWCAD is shutting down."
             });
         }
+    }
+
+    private static Assembly? ResolveLoadedAssembly(
+        object sender,
+        ResolveEventArgs arguments)
+    {
+        var requestedName = new AssemblyName(arguments.Name).Name;
+        if (string.IsNullOrWhiteSpace(requestedName))
+        {
+            return null;
+        }
+
+        return AppDomain.CurrentDomain
+            .GetAssemblies()
+            .FirstOrDefault(assembly =>
+                string.Equals(
+                    assembly.GetName().Name,
+                    requestedName,
+                    StringComparison.OrdinalIgnoreCase));
     }
 
     [CommandMethod("ZWMCPSTATUS", CommandFlags.Session)]

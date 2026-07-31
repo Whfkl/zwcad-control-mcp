@@ -120,7 +120,9 @@ internal sealed class CadExecutionEngine
 
         var wrappedCode = "(progn " + request.Code + "\n)";
         var status = ZcedEvaluateLisp(wrappedCode, out var resultPointer);
-        if (status != 5100)
+        // ZWCAD 2026 returns 5000 after evaluating the expression, while
+        // ObjectARX-compatible hosts commonly return RTNORM (5100).
+        if (status != 5000 && status != 5100)
         {
             throw new InvalidOperationException(
                 $"zcedEvaluateLisp failed with status {status}.");
