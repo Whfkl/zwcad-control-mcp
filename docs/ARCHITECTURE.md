@@ -2,7 +2,7 @@
 
 ## 目标
 
-0.2.3 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
+0.2.4 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
 
 ```text
 instance_id → document_id → selection_id
@@ -132,6 +132,10 @@ Roslyn 使用 .NET Framework 4.8 引用程序集、目标 ZWCAD 程序集和插�
 编译内存 DLL。编译发生在 MCP 进程；插件收到字节后用 `Assembly.Load` 加载，
 并在 CAD 命令上下文执行入口。
 
+每次不同的 C# 提交都会生成带唯一名称的程序集，并加载到 ZWCAD 默认
+AppDomain。程序集不能逐个卸载；关闭图纸、重启 MCP Server 或重新 NETLOAD
+均不会释放它们，只有完整退出并重启 ZWCAD 进程才会回收这些程序集和内存。
+
 ## LISP 执行
 
 插件将源码包装为 `(progn ...)`，先建立 `*zwmcp-selection*`，然后通过
@@ -168,5 +172,12 @@ ZWCAD 原生 `zcedEvaluateLisp` 执行并把 `ResultBuffer` 转为结构化返�
 `entity_counts_by_type` 与 `entity_counts_by_layer`。逐实体明细仍由
 `max_entities` 限制，默认 500。
 
-PDF/PNG 保存在 `%LOCALAPPDATA%\ZwcadControlMcp\captures`，均可重新生成。
-插件每次 NETLOAD 后会在命令行提示该可清理目录。
+本地运行数据统一位于 `%LOCALAPPDATA%\ZwcadControlMcp`：
+
+- `captures` 保存可重新生成的 PDF/PNG，可按需清理；
+- `plugin.log` 是诊断日志，可按需清理并在下一次写入时自动重建；
+- `selections` 保存持久选择上下文，可以清理，但已有 `selection_id` 会失效；
+- `instances` 保存运行实例登记。正常退出时插件会删除自己的登记；残留文件可在
+  所有 ZWCAD 进程关闭后清理，不能在插件仍运行时删除其活动登记。
+
+插件每次 NETLOAD 后会在命令行提示数据根目录及上述清理边界。

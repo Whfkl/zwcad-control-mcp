@@ -5,11 +5,12 @@
 1. 使用 `scripts/build.ps1` 生成 Release 产物。
 2. 启动 ZWCAD 2024，并至少打开一张测试图纸。
 3. 使用 `NETLOAD` 加载
-   `artifacts\server-0.2.3\plugin\Zwcad.ControlMcp.Plugin.dll`。
+   `artifacts\server-0.2.4\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 执行 `ZWMCPSTATUS`，确认状态为“运行中”。
-5. NETLOAD 后应显示
-   `%LOCALAPPDATA%\ZwcadControlMcp\captures` 可清理目录。
-6. 将 Codex MCP 配置指向 `artifacts\server-0.2.3\zwcad-control-mcp.dll`，
+5. NETLOAD 后应显示 `%LOCALAPPDATA%\ZwcadControlMcp` 本地数据目录，并说明：
+   `captures` 和 `plugin.log` 可按需清理；清理 `selections` 会删除保存的
+   `selection_id`；`instances` 仅应在所有 ZWCAD 进程关闭后清理。
+6. 将 Codex MCP 配置指向 `artifacts\server-0.2.4\zwcad-control-mcp.dll`，
    然后重启 Codex。
 
 ## 实例与文档路由
