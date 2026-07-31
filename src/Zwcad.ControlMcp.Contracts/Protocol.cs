@@ -6,8 +6,8 @@ namespace Zwcad.ControlMcp.Contracts;
 
 public static class ControlProtocol
 {
-    public const int Version = 3;
-    public const string PipeNamePrefix = "zwcad-control-mcp-v3";
+    public const int Version = 4;
+    public const string PipeNamePrefix = "zwcad-control-mcp-v4";
     public const int MaxMessageBytes = 64 * 1024 * 1024;
 
     public static string GetPipeName(int processId) =>
@@ -48,7 +48,7 @@ public sealed class CadRequest
     public string? SelectionMode { get; set; }
 
     [DataMember(Name = "include_pdf", Order = 9)]
-    public bool IncludePdf { get; set; } = true;
+    public bool IncludePdf { get; set; }
 
     [DataMember(Name = "include_geometry", Order = 10)]
     public bool IncludeGeometry { get; set; } = true;
@@ -73,6 +73,9 @@ public sealed class CadRequest
 
     [DataMember(Name = "selection_label", Order = 17, EmitDefaultValue = false)]
     public string? SelectionLabel { get; set; }
+
+    [DataMember(Name = "include_png", Order = 18)]
+    public bool IncludePng { get; set; }
 }
 
 [DataContract]

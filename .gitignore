@@ -6,4 +6,4 @@ obj/
 artifacts/
 TestResults/
 *.log
-
+tmp/

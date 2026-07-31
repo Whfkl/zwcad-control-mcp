@@ -2,7 +2,7 @@
 
 ## 目标
 
-0.2.2 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
+0.2.3 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
 
 ```text
 instance_id → document_id → selection_id
@@ -21,6 +21,7 @@ Zwcad.ControlMcp.Server (.NET 8, Windows)
     ├─ MCP tool router
     ├─ ZWCAD instance discovery
     ├─ Roslyn compiler
+    ├─ native PDF → PNG renderer
     └─ named-pipe client
              │ per-process pipe / framed UTF-8 JSON
              ▼
@@ -72,7 +73,7 @@ MCP Server 读取登记时会验证进程仍然存活，并忽略陈旧记录。
 每个进程使用独立管道：
 
 ```text
-zwcad-control-mcp-v3-<process-id>
+zwcad-control-mcp-v4-<process-id>
 ```
 
 每个连接传输一个请求和一个响应：
@@ -137,7 +138,7 @@ Roslyn 使用 .NET Framework 4.8 引用程序集、目标 ZWCAD 程序集和插�
 ZWCAD 原生 `zcedEvaluateLisp` 执行并把 `ResultBuffer` 转为结构化返回值。
 `ssget`、`entsel`、`getpoint` 等交互函数因此保持正常 ZWCAD 行为。
 
-## inspect 与原生 PDF
+## inspect 与可选 PNG/PDF
 
 语义路径在插件内的只读事务中完成，返回选择的 WCS 总包围盒、公共属性以及
 直线、圆、圆弧和多段线等常见实体的几何参数。
@@ -154,5 +155,18 @@ ZWCAD 原生 `zcedEvaluateLisp` 执行并把 `ResultBuffer` 转为结构化返�
 4. 不修改布局设置、不缩放当前视口，也不切换活动文档。
 
 因此 PDF 保留 CAD 原生的文字、尺寸、块、填充、曲线、图层、打印样式、线宽、
-遮挡顺序和代理对象显示。MCP 返回嵌入式 PDF 资源，同时在结构化结果中给出
-文件路径、设备、纸张、打印窗口和实体参数。
+遮挡顺序和代理对象显示。`include_png` 与 `include_pdf` 均为显式布尔参数且
+默认关闭：
+
+- `include_png: true` 时，插件生成原生 PDF 母版，MCP Server 使用 PDFium
+  按 150 DPI 栅格化，并返回标准 MCP `image/png` 内容；
+- `include_pdf: true` 时，同时把矢量 PDF 作为嵌入式资源返回；
+- 两者均为 false 时不打印，适合纯文字模型。
+
+实体扫描始终覆盖全部存活选择对象，并返回 `live_entity_count`、
+`returned_entity_count`、`omitted_entity_count`、`truncated`、
+`entity_counts_by_type` 与 `entity_counts_by_layer`。逐实体明细仍由
+`max_entities` 限制，默认 500。
+
+PDF/PNG 保存在 `%LOCALAPPDATA%\ZwcadControlMcp\captures`，均可重新生成。
+插件每次 NETLOAD 后会在命令行提示该可清理目录。

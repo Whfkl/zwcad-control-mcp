@@ -62,6 +62,23 @@ internal sealed class SelectionSnapshot
 
     [DataMember(Name = "pdf_window_dcs", Order = 19, EmitDefaultValue = false)]
     public double[]? PdfWindowDcs { get; set; }
+
+    [DataMember(Name = "live_entity_count", Order = 20)]
+    public int LiveEntityCount { get; set; }
+
+    [DataMember(Name = "omitted_entity_count", Order = 21)]
+    public int OmittedEntityCount { get; set; }
+
+    [DataMember(Name = "max_entities", Order = 22)]
+    public int MaxEntities { get; set; }
+
+    [DataMember(Name = "entity_counts_by_type", Order = 23)]
+    public Dictionary<string, int> EntityCountsByType { get; set; } =
+        new Dictionary<string, int>();
+
+    [DataMember(Name = "entity_counts_by_layer", Order = 24)]
+    public Dictionary<string, int> EntityCountsByLayer { get; set; } =
+        new Dictionary<string, int>();
 }
 
 [DataContract]

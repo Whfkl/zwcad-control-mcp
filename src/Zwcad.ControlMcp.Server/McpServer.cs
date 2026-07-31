@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Zwcad.ControlMcp.Contracts;
 
 namespace Zwcad.ControlMcp.Server;
@@ -124,7 +125,7 @@ internal sealed class McpServer
             {
                 name = "zwcad-control-mcp",
                 title = "ZWCAD Control MCP",
-                version = "0.2.2",
+                version = "0.2.3",
                 description = "Interactive ZWCAD control through C#, LISP, and multimodal selection inspection."
             }
         };
@@ -220,7 +221,9 @@ internal sealed class McpServer
                 case "get_selection_context":
                     request.Operation = "get_selection_context";
                     request.IncludePdf =
-                        OptionalBoolean(arguments, "include_pdf", true);
+                        OptionalBoolean(arguments, "include_pdf", false);
+                    request.IncludePng =
+                        OptionalBoolean(arguments, "include_png", false);
                     timeout = TimeSpan.FromSeconds(120);
                     request.IncludeGeometry =
                         OptionalBoolean(arguments, "include_geometry", true);
@@ -276,7 +279,9 @@ internal sealed class McpServer
                         OptionalString(arguments, "selection_mode")
                         ?? "user_choice";
                     request.IncludePdf =
-                        OptionalBoolean(arguments, "include_pdf", true);
+                        OptionalBoolean(arguments, "include_pdf", false);
+                    request.IncludePng =
+                        OptionalBoolean(arguments, "include_png", false);
                     request.IncludeGeometry =
                         OptionalBoolean(arguments, "include_geometry", true);
                     request.IncludeProperties =
@@ -304,7 +309,33 @@ internal sealed class McpServer
                     cancellationToken,
                     instance.PipeName)
                 .ConfigureAwait(false);
-            return ToToolResult(response);
+            SelectionImageCapture? image = null;
+            string? imageError = null;
+            if (request.IncludePng && response.Status == "completed")
+            {
+                if (string.IsNullOrWhiteSpace(response.FilePath))
+                {
+                    imageError =
+                        "ZWCAD did not provide a native PDF for PNG rendering.";
+                }
+                else
+                {
+                    try
+                    {
+                        image = SelectionImageRenderer.Render(response.FilePath);
+                    }
+                    catch (Exception exception)
+                    {
+                        imageError = exception.Message;
+                    }
+                }
+            }
+
+            return ToToolResult(
+                response,
+                request.IncludePdf,
+                image,
+                imageError);
         }
         catch (TimeoutException)
         {
@@ -326,7 +357,11 @@ internal sealed class McpServer
         }
     }
 
-    internal static object ToToolResult(CadResponse response)
+    internal static object ToToolResult(
+        CadResponse response,
+        bool includePdf = true,
+        SelectionImageCapture? image = null,
+        string? imageError = null)
     {
         var content = new List<object>
         {
@@ -337,7 +372,34 @@ internal sealed class McpServer
                        $"ZWCAD operation finished with status {response.Status}."
             }
         };
-        if (!string.IsNullOrWhiteSpace(response.FilePath) &&
+        if (image != null)
+        {
+            content.Add(new
+            {
+                type = "text",
+                text =
+                    $"ZWCAD native-plot selection PNG: " +
+                    $"{Path.GetFileName(image.Path)} " +
+                    $"({image.Width}x{image.Height}, {image.Dpi} DPI)"
+            });
+            content.Add(new
+            {
+                type = "image",
+                data = Convert.ToBase64String(image.Bytes),
+                mimeType = "image/png"
+            });
+        }
+        else if (!string.IsNullOrWhiteSpace(imageError))
+        {
+            content.Add(new
+            {
+                type = "text",
+                text = "PNG rendering failed: " + imageError
+            });
+        }
+
+        if (includePdf &&
+            !string.IsNullOrWhiteSpace(response.FilePath) &&
             File.Exists(response.FilePath))
         {
             var fileBytes = File.ReadAllBytes(response.FilePath);
@@ -363,8 +425,28 @@ internal sealed class McpServer
         JsonElement structured;
         if (!string.IsNullOrWhiteSpace(response.ResultJson))
         {
-            using var parsed = JsonDocument.Parse(response.ResultJson);
-            structured = parsed.RootElement.Clone();
+            var node = JsonNode.Parse(response.ResultJson);
+            if (node is JsonObject resultObject)
+            {
+                if (image != null)
+                {
+                    resultObject["png_generated"] = true;
+                    resultObject["png_path"] = image.Path;
+                    resultObject["png_bytes"] = image.Bytes.Length;
+                    resultObject["png_width"] = image.Width;
+                    resultObject["png_height"] = image.Height;
+                    resultObject["png_dpi"] = image.Dpi;
+                }
+                else if (!string.IsNullOrWhiteSpace(imageError))
+                {
+                    resultObject["png_generated"] = false;
+                    resultObject["png_error"] = imageError;
+                }
+            }
+
+            structured = JsonSerializer.SerializeToElement(
+                node,
+                ServerJson.Options);
         }
         else
         {

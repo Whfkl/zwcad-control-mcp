@@ -109,13 +109,13 @@ internal sealed class SelectionInspector
         {
             SelectionMode = selectionMode,
             EntityCount = resolution.Record.Handles.Count,
-            Truncated = objectIds.Count > request.MaxEntities,
             DrawingUnits = ReadDrawingUnits(),
             SelectionId = resolution.Record.SelectionId,
             DocumentId = documentRecord.DocumentId,
             Revision = resolution.Record.Revision,
             Label = resolution.Record.Label,
-            MissingHandles = resolution.MissingHandles.ToList()
+            MissingHandles = resolution.MissingHandles.ToList(),
+            MaxEntities = request.MaxEntities
         };
 
         Extents3d? aggregateBounds = null;
@@ -129,6 +129,10 @@ internal sealed class SelectionInspector
                 {
                     continue;
                 }
+
+                snapshot.LiveEntityCount++;
+                IncrementCount(snapshot.EntityCountsByType, entity.GetRXClass().DxfName);
+                IncrementCount(snapshot.EntityCountsByLayer, entity.Layer);
 
                 if (serializedCount < Math.Max(1, request.MaxEntities))
                 {
@@ -157,13 +161,18 @@ internal sealed class SelectionInspector
         }
 
         snapshot.ReturnedEntityCount = snapshot.Entities.Count;
+        snapshot.OmittedEntityCount =
+            Math.Max(0, snapshot.LiveEntityCount - snapshot.ReturnedEntityCount);
+        snapshot.Truncated = snapshot.OmittedEntityCount > 0;
+        snapshot.EntityCountsByType = SortCounts(snapshot.EntityCountsByType);
+        snapshot.EntityCountsByLayer = SortCounts(snapshot.EntityCountsByLayer);
         if (aggregateBounds.HasValue)
         {
             snapshot.BoundsWcs = ToBounds(aggregateBounds.Value);
         }
 
         PdfPlotCapture? capture = null;
-        if (request.IncludePdf && aggregateBounds.HasValue)
+        if ((request.IncludePdf || request.IncludePng) && aggregateBounds.HasValue)
         {
             capture = new SelectionPdfPlotter().Plot(
                 document,
@@ -198,6 +207,25 @@ internal sealed class SelectionInspector
                 : System.IO.Path.GetFileName(capture.Path)
         };
     }
+
+    private static void IncrementCount(
+        IDictionary<string, int> counts,
+        string? key)
+    {
+        var normalized = string.IsNullOrWhiteSpace(key) ? "(unnamed)" : key!;
+        counts.TryGetValue(normalized, out var current);
+        counts[normalized] = current + 1;
+    }
+
+    private static Dictionary<string, int> SortCounts(
+        IDictionary<string, int> counts) =>
+        counts
+            .OrderByDescending(item => item.Value)
+            .ThenBy(item => item.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                item => item.Key,
+                item => item.Value,
+                StringComparer.OrdinalIgnoreCase);
 
     private static SelectionAcquireResult AcquireSelection(Editor editor, CadRequest request)
     {

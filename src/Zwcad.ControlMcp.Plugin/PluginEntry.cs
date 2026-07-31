@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
@@ -35,8 +36,14 @@ public sealed class PluginEntry : IExtensionApplication
         PluginLog.Write("Plugin initialized; named-pipe listener is starting.");
 
         var editor = CadApplication.DocumentManager.MdiActiveDocument?.Editor;
+        var captureDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ZwcadControlMcp",
+            "captures");
+        Directory.CreateDirectory(captureDirectory);
         editor?.WriteMessage(
-            "\n[ZWCAD Control MCP] 插件已启动，正在后台监听本地 MCP 请求。");
+            "\n[ZWCAD Control MCP] 插件已启动，正在后台监听本地 MCP 请求。" +
+            $"\n[ZWCAD Control MCP] 可清理的 PDF/PNG 中间产物目录：{captureDirectory}");
     }
 
     public void Terminate()

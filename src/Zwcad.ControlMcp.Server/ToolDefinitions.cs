@@ -59,7 +59,8 @@ internal static class ToolDefinitions
             title = "Get a saved ZWCAD selection",
             description =
                 "Reload a persistent selection by selection_id, validate its handles, and " +
-                "return structured entities plus a ZWCAD-native window plot PDF.",
+                "return structured entities and optional native-plot visual context. " +
+                "Set include_png=true for multimodal models; text-only models can leave it false.",
             inputSchema = new
             {
                 type = "object",
@@ -72,8 +73,16 @@ internal static class ToolDefinitions
                     {
                         type = "boolean",
                         description =
-                            "Plot the saved selection bounds through ZWCAD's native PDF device.",
-                        @default = true
+                            "Embed the ZWCAD-native vector PDF. Leave false when PNG or text-only output is sufficient.",
+                        @default = false
+                    },
+                    include_png = new
+                    {
+                        type = "boolean",
+                        description =
+                            "Return a PNG image rendered at 150 DPI from the ZWCAD-native PDF plot. " +
+                            "Enable this for multimodal models; leave false for text-only models.",
+                        @default = false
                     },
                     include_geometry = new { type = "boolean", @default = true },
                     include_properties = new { type = "boolean", @default = true },
@@ -160,7 +169,8 @@ internal static class ToolDefinitions
             title = "Inspect a ZWCAD selection",
             description =
                 "Ask the engineer to select a region or entities in ZWCAD, then return " +
-                "a native window-plot PDF plus structured entity geometry/properties.",
+                "structured entity geometry/properties and optional native-plot visual context. " +
+                "Set include_png=true for multimodal models; text-only models can leave it false.",
             inputSchema = new
             {
                 type = "object",
@@ -194,8 +204,16 @@ internal static class ToolDefinitions
                     {
                         type = "boolean",
                         description =
-                            "Plot the automatic selection bounds through ZWCAD's native PDF device.",
-                        @default = true
+                            "Embed the ZWCAD-native vector PDF. Leave false when PNG or text-only output is sufficient.",
+                        @default = false
+                    },
+                    include_png = new
+                    {
+                        type = "boolean",
+                        description =
+                            "Return a PNG image rendered at 150 DPI from the ZWCAD-native PDF plot. " +
+                            "Enable this for multimodal models; leave false for text-only models.",
+                        @default = false
                     },
                     include_geometry = new { type = "boolean", @default = true },
                     include_properties = new { type = "boolean", @default = true },

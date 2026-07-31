@@ -4,7 +4,9 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <AssemblyName>zwcad-control-mcp</AssemblyName>
     <RootNamespace>Zwcad.ControlMcp.Server</RootNamespace>
-    <Version>0.2.2</Version>
+    <Version>0.2.3</Version>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,6 +19,7 @@
       ReferenceOutputAssembly="false"
       SkipGetTargetFrameworkProperties="true" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+    <PackageReference Include="PDFtoImage" Version="5.2.1" />
   </ItemGroup>
 
   <Target Name="CopyPluginForRuntime" AfterTargets="Build">
@@ -41,5 +44,9 @@
       DestinationFolder="$(PublishDir)plugin"
       SkipUnchangedFiles="true"
       Condition="Exists('%(PublishedPluginFiles.FullPath)')" />
+  </Target>
+
+  <Target Name="RemoveNativeRendererSymbols" AfterTargets="Publish">
+    <Delete Files="$(PublishDir)libSkiaSharp.pdb" />
   </Target>
 </Project>
