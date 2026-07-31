@@ -6,6 +6,85 @@ internal static class ToolDefinitions
     {
         new
         {
+            name = "list_zwcad_instances",
+            title = "List running ZWCAD instances",
+            description =
+                "List ZWCAD processes currently running the control plugin. " +
+                "Use instance_id explicitly when more than one ZWCAD process is available.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new { },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "list_documents",
+            title = "List open ZWCAD drawings",
+            description =
+                "List all DWG documents in one ZWCAD instance and identify the active document. " +
+                "Use the returned document_id in every later CAD call.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    instance_id = InstanceId()
+                },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "list_selection_contexts",
+            title = "List saved ZWCAD selections",
+            description =
+                "List persistent selection contexts. Use this when the prior selection_id " +
+                "is not present in conversation context.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    instance_id = InstanceId(),
+                    document_id = DocumentId()
+                },
+                additionalProperties = false
+            }
+        },
+        new
+        {
+            name = "get_selection_context",
+            title = "Get a saved ZWCAD selection",
+            description =
+                "Reload a persistent selection by selection_id, validate its handles, and " +
+                "return structured entities plus canonical and native preview images.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    instance_id = InstanceId(),
+                    document_id = DocumentId(),
+                    selection_id = SelectionId(),
+                    screenshot = new { type = "boolean", @default = true },
+                    include_geometry = new { type = "boolean", @default = true },
+                    include_properties = new { type = "boolean", @default = true },
+                    max_entities = new
+                    {
+                        type = "integer",
+                        minimum = 1,
+                        maximum = 5000,
+                        @default = 500
+                    }
+                },
+                required = new[] { "selection_id" },
+                additionalProperties = false
+            }
+        },
+        new
+        {
             name = "run_Csharp",
             title = "Run C# in ZWCAD",
             description =
@@ -17,6 +96,9 @@ internal static class ToolDefinitions
                 type = "object",
                 properties = new
                 {
+                    instance_id = InstanceId(),
+                    document_id = DocumentId(),
+                    selection_id = SelectionId(),
                     code = new
                     {
                         type = "string",
@@ -46,6 +128,9 @@ internal static class ToolDefinitions
                 type = "object",
                 properties = new
                 {
+                    instance_id = InstanceId(),
+                    document_id = DocumentId(),
+                    selection_id = SelectionId(),
                     code = new
                     {
                         type = "string",
@@ -75,6 +160,19 @@ internal static class ToolDefinitions
                 type = "object",
                 properties = new
                 {
+                    instance_id = InstanceId(),
+                    document_id = DocumentId(),
+                    selection_id = new
+                    {
+                        type = "string",
+                        description =
+                            "Optional existing selection_id to update and increment its revision."
+                    },
+                    selection_label = new
+                    {
+                        type = "string",
+                        description = "Human-readable label persisted with the selection context."
+                    },
                     prompt = new
                     {
                         type = "string",
@@ -108,5 +206,25 @@ internal static class ToolDefinitions
             }
         }
     };
-}
 
+    private static object InstanceId() => new
+    {
+        type = "string",
+        description =
+            "ZWCAD instance_id from list_zwcad_instances. Required when multiple instances run."
+    };
+
+    private static object DocumentId() => new
+    {
+        type = "string",
+        description =
+            "Stable document_id from list_documents. The drawing must remain active for interactive operations."
+    };
+
+    private static object SelectionId() => new
+    {
+        type = "string",
+        description =
+            "Persistent selection_id returned by inspect_selection or list_selection_contexts."
+    };
+}

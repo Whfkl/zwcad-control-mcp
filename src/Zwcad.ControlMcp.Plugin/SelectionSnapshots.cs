@@ -38,6 +38,21 @@ internal sealed class SelectionSnapshot
 
     [DataMember(Name = "screenshot_png_bytes", Order = 11)]
     public int ScreenshotPngBytes { get; set; }
+
+    [DataMember(Name = "selection_id", Order = 12)]
+    public string SelectionId { get; set; } = string.Empty;
+
+    [DataMember(Name = "document_id", Order = 13)]
+    public string DocumentId { get; set; } = string.Empty;
+
+    [DataMember(Name = "revision", Order = 14)]
+    public int Revision { get; set; }
+
+    [DataMember(Name = "label", Order = 15, EmitDefaultValue = false)]
+    public string? Label { get; set; }
+
+    [DataMember(Name = "missing_handles", Order = 16)]
+    public List<string> MissingHandles { get; set; } = new List<string>();
 }
 
 [DataContract]

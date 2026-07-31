@@ -10,14 +10,15 @@ internal sealed class CadPipeClient
     public async Task<CadResponse> SendAsync(
         CadRequest request,
         TimeSpan timeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string pipeName)
     {
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);
 
         await using var pipe = new NamedPipeClientStream(
             ".",
-            ControlProtocol.DefaultPipeName,
+            pipeName,
             PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(timeoutSource.Token).ConfigureAwait(false);

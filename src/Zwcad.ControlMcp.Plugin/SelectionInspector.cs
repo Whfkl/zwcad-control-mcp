@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
-using System.Windows.Forms;
 using Zwcad.ControlMcp.Contracts;
 using ZwSoft.ZwCAD.DatabaseServices;
 using ZwSoft.ZwCAD.EditorInput;
@@ -20,8 +18,12 @@ namespace Zwcad.ControlMcp.Plugin;
 
 internal sealed class SelectionInspector
 {
-    public CadResponse Inspect(CadRequest request, CadDocument document)
+    public CadResponse Inspect(
+        CadRequest request,
+        DocumentRecord documentRecord,
+        SelectionRegistry selectionRegistry)
     {
+        var document = documentRecord.Document;
         var editor = document.Editor;
         SelectionAcquireResult selection;
         using (var timeout = new SelectionPromptTimeout(
@@ -59,13 +61,64 @@ internal sealed class SelectionInspector
             };
         }
 
-        var objectIds = selection.Selection.GetObjectIds();
+        var handles = selection.Selection
+            .GetObjectIds()
+            .Select(item => item.Handle.ToString())
+            .ToArray();
+        var record = selectionRegistry.CreateOrUpdate(
+            documentRecord,
+            handles,
+            request.SelectionLabel ?? request.Prompt,
+            request.SelectionId);
+        var resolution = selectionRegistry.Resolve(
+            record.SelectionId!,
+            documentRecord);
+        return BuildResponse(
+            request,
+            documentRecord,
+            resolution,
+            request.SelectionMode ?? "user_choice");
+    }
+
+    public CadResponse InspectSaved(
+        CadRequest request,
+        DocumentRecord documentRecord,
+        SelectionRegistry selectionRegistry)
+    {
+        if (string.IsNullOrWhiteSpace(request.SelectionId))
+        {
+            throw new InvalidOperationException("selection_id is required.");
+        }
+
+        var resolution = selectionRegistry.Resolve(
+            request.SelectionId!,
+            documentRecord);
+        return BuildResponse(
+            request,
+            documentRecord,
+            resolution,
+            "saved");
+    }
+
+    private static CadResponse BuildResponse(
+        CadRequest request,
+        DocumentRecord documentRecord,
+        SelectionResolution resolution,
+        string selectionMode)
+    {
+        var document = documentRecord.Document;
+        var objectIds = resolution.ObjectIds;
         var snapshot = new SelectionSnapshot
         {
-            SelectionMode = request.SelectionMode ?? "user_choice",
-            EntityCount = objectIds.Length,
-            Truncated = objectIds.Length > request.MaxEntities,
-            DrawingUnits = ReadDrawingUnits()
+            SelectionMode = selectionMode,
+            EntityCount = resolution.Record.Handles.Count,
+            Truncated = objectIds.Count > request.MaxEntities,
+            DrawingUnits = ReadDrawingUnits(),
+            SelectionId = resolution.Record.SelectionId,
+            DocumentId = documentRecord.DocumentId,
+            Revision = resolution.Record.Revision,
+            Label = resolution.Record.Label,
+            MissingHandles = resolution.MissingHandles.ToList()
         };
 
         Extents3d? aggregateBounds = null;
@@ -115,10 +168,7 @@ internal sealed class SelectionInspector
         SelectionCapture? capture = null;
         if (request.Screenshot)
         {
-            capture = CaptureSelectionImage(
-                document,
-                aggregateBounds,
-                request.RequestId);
+            capture = CaptureViewportImage(document, request.RequestId);
             snapshot.ScreenshotCaptured = capture != null;
             snapshot.ScreenshotPath = capture?.Path;
             snapshot.ScreenshotPngBytes = capture?.PngBytes.Length ?? 0;
@@ -128,7 +178,9 @@ internal sealed class SelectionInspector
         {
             RequestId = request.RequestId,
             Status = "completed",
-            Message = $"Selected {objectIds.Length} entities.",
+            Message =
+                $"Selection {resolution.Record.SelectionId} contains " +
+                $"{objectIds.Count} live entities.",
             ResultJson = WireJson.Serialize(snapshot),
             ImageBase64 = capture == null
                 ? null
@@ -291,46 +343,10 @@ internal sealed class SelectionInspector
         }
     }
 
-    private static SelectionCapture? CaptureSelectionImage(
+    private static SelectionCapture? CaptureViewportImage(
         CadDocument document,
-        Extents3d? bounds,
         string requestId)
     {
-        try
-        {
-            if (bounds.HasValue)
-            {
-                var rectangle = ProjectToScreen(document.Editor, bounds.Value);
-                if (rectangle.Width >= 2 && rectangle.Height >= 2)
-                {
-                    using var bitmap = new Bitmap(rectangle.Width, rectangle.Height);
-                    using (var graphics = Graphics.FromImage(bitmap))
-                    {
-                        graphics.CopyFromScreen(
-                            rectangle.Location,
-                            System.Drawing.Point.Empty,
-                            rectangle.Size,
-                            CopyPixelOperation.SourceCopy);
-                    }
-
-                    if (HasVisualContent(bitmap))
-                    {
-                        return SaveCapture(bitmap, requestId);
-                    }
-
-                    PluginLog.Write(
-                        "Screen-region capture was nearly uniform; " +
-                        "falling back to CAD preview.");
-                }
-            }
-        }
-        catch (System.Exception exception)
-        {
-            PluginLog.Write(
-                "Screen-region capture failed; falling back to CAD preview: " +
-                exception);
-        }
-
         try
         {
             using var preview = document.CapturePreviewImage(1280, 800);
@@ -341,36 +357,6 @@ internal sealed class SelectionInspector
             PluginLog.Write("CAD preview capture failed: " + exception);
             return null;
         }
-    }
-
-    private static Rectangle ProjectToScreen(Editor editor, Extents3d bounds)
-    {
-        var min = bounds.MinPoint;
-        var max = bounds.MaxPoint;
-        var corners = new[]
-        {
-            new Point3d(min.X, min.Y, min.Z),
-            new Point3d(min.X, max.Y, min.Z),
-            new Point3d(max.X, min.Y, min.Z),
-            new Point3d(max.X, max.Y, min.Z),
-            new Point3d(min.X, min.Y, max.Z),
-            new Point3d(min.X, max.Y, max.Z),
-            new Point3d(max.X, min.Y, max.Z),
-            new Point3d(max.X, max.Y, max.Z)
-        };
-        var viewport = Convert.ToInt32(CadApplication.GetSystemVariable("CVPORT"));
-        var projected = corners.Select(point => editor.PointToScreen(point, viewport)).ToArray();
-        var left = (int)Math.Floor((double)projected.Min(point => point.X)) - 24;
-        var top = (int)Math.Floor((double)projected.Min(point => point.Y)) - 24;
-        var right = (int)Math.Ceiling((double)projected.Max(point => point.X)) + 24;
-        var bottom = (int)Math.Ceiling((double)projected.Max(point => point.Y)) + 24;
-
-        var virtualScreen = SystemInformation.VirtualScreen;
-        left = Math.Max(left, virtualScreen.Left);
-        top = Math.Max(top, virtualScreen.Top);
-        right = Math.Min(right, virtualScreen.Right);
-        bottom = Math.Min(bottom, virtualScreen.Bottom);
-        return Rectangle.FromLTRB(left, top, right, bottom);
     }
 
     private static SelectionCapture SaveCapture(
@@ -392,37 +378,6 @@ internal sealed class SelectionInspector
         return new SelectionCapture(path, bytes);
     }
 
-    private static bool HasVisualContent(Bitmap bitmap)
-    {
-        var step = Math.Max(
-            1,
-            (int)Math.Ceiling(
-                Math.Sqrt((bitmap.Width * (double)bitmap.Height) / 1_000_000d)));
-        var minRed = 255;
-        var minGreen = 255;
-        var minBlue = 255;
-        var maxRed = 0;
-        var maxGreen = 0;
-        var maxBlue = 0;
-
-        for (var y = 0; y < bitmap.Height; y += step)
-        {
-            for (var x = 0; x < bitmap.Width; x += step)
-            {
-                var pixel = bitmap.GetPixel(x, y);
-                minRed = Math.Min(minRed, pixel.R);
-                minGreen = Math.Min(minGreen, pixel.G);
-                minBlue = Math.Min(minBlue, pixel.B);
-                maxRed = Math.Max(maxRed, pixel.R);
-                maxGreen = Math.Max(maxGreen, pixel.G);
-                maxBlue = Math.Max(maxBlue, pixel.B);
-            }
-        }
-
-        return maxRed - minRed > 12 ||
-               maxGreen - minGreen > 12 ||
-               maxBlue - minBlue > 12;
-    }
 
     private static BoundsSnapshot ToBounds(Extents3d extents) =>
         new BoundsSnapshot

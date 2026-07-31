@@ -4,12 +4,15 @@
 原型。它把 MCP 协议进程与 ZWCAD 进程内插件分离，通过当前 Windows
 用户可访问的命名管道通信。
 
-初版提供三个工具：
+0.2.0 提供七个工具：
 
+- `list_zwcad_instances`：发现所有已加载插件的 ZWCAD 进程。
+- `list_documents`：列出某实例内打开的 DWG 和活动文档。
+- `list_selection_contexts`：列出持久化选择上下文。
+- `get_selection_context`：按 `selection_id` 重新加载选择及图像。
 - `run_Csharp`：使用 Roslyn 编译 C# 方法体，并在 ZWCAD 命令上下文执行。
 - `run_lisp`：通过 ZWCAD 原生 LISP 求值接口执行一个或多个表达式。
-- `inspect_selection`：邀请工程师在 ZWCAD 中选择区域或实体，同时返回
-  PNG 截图和结构化实体参数。
+- `inspect_selection`：创建或更新持久化选择，返回规范图、原生预览和实体参数。
 
 交互式函数是受支持的能力。后台监听器不会调用 CAD API；请求先进入队列，
 等 ZWCAD 空闲后才进入正式命令上下文。代码调用 `GetSelection`、`ssget`、
@@ -47,8 +50,8 @@ pwsh.exe -NoProfile -File .\scripts\build.ps1 `
 构建成功后主要文件位于：
 
 ```text
-artifacts/server-0.1.5/zwcad-control-mcp.dll
-artifacts/server-0.1.5/plugin/Zwcad.ControlMcp.Plugin.dll
+artifacts/server-0.2.0/zwcad-control-mcp.dll
+artifacts/server-0.2.0/plugin/Zwcad.ControlMcp.Plugin.dll
 ```
 
 ## 在 ZWCAD 中加载
@@ -56,7 +59,7 @@ artifacts/server-0.1.5/plugin/Zwcad.ControlMcp.Plugin.dll
 1. 启动 ZWCAD 并打开一个图纸。
 2. 执行 `NETLOAD`。
 3. 选择
-   `artifacts\server-0.1.5\plugin\Zwcad.ControlMcp.Plugin.dll`。
+   `artifacts\server-0.2.0\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 命令行应显示插件已启动。
 5. 执行 `ZWMCPSTATUS` 可查看监听状态和排队数量。
 
@@ -74,7 +77,7 @@ artifacts/server-0.1.5/plugin/Zwcad.ControlMcp.Plugin.dll
     "zwcad-control": {
       "command": "dotnet",
       "args": [
-        "C:\\work\\zwcad-control-mcp\\artifacts\\server-0.1.5\\zwcad-control-mcp.dll"
+        "C:\\work\\zwcad-control-mcp\\artifacts\\server-0.2.0\\zwcad-control-mcp.dll"
       ]
     }
   }
@@ -84,6 +87,18 @@ artifacts/server-0.1.5/plugin/Zwcad.ControlMcp.Plugin.dll
 MCP Server 使用 stdio。标准输出只写 JSON-RPC 消息。
 
 ## 工具示例
+
+### 实例、文档和选择上下文
+
+当存在多个 ZWCAD 进程时，先调用 `list_zwcad_instances` 并在后续请求中传递
+`instance_id`。再调用 `list_documents`，把返回的 `document_id` 固定到每次
+修改或检查请求。活动图纸变化时，插件返回 `document_not_active`，不会把请求
+静默执行到另一份 DWG。
+
+`inspect_selection` 返回稳定的 `selection_id`。后续对话可通过
+`list_selection_contexts` 找回它，或使用 `get_selection_context` 重新生成
+实体快照和图像。保存的选择使用图纸指纹与实体 Handle 校验；已删除实体会出现在
+`missing_handles` 中。
 
 ### run_Csharp
 
@@ -107,6 +122,9 @@ Cad.Document
 Cad.Database
 Cad.Editor
 Cad.CancellationToken
+Cad.Selection.SelectionId
+Cad.Selection.ObjectIds
+Cad.Selection.MissingHandles
 Cad.WriteLine(...)
 ```
 
@@ -120,12 +138,16 @@ Cad.WriteLine(...)
 ```
 
 MCP Server 会把多条表达式包裹在一个 `progn` 中，通过 ZWCAD 原生
-LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。
+LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。提供 `selection_id`
+时，选择集会在 LISP 中暴露为 `*zwmcp-selection*`。
 
 ### inspect_selection
 
 ```json
 {
+  "instance_id": "zwcad_1234_...",
+  "document_id": "doc_...",
+  "selection_label": "设备布置区域",
   "prompt": "请选择需要 AI 理解的设备布置区域",
   "selection_mode": "user_choice",
   "screenshot": true,
@@ -145,14 +167,17 @@ LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。
 
 返回结果包含：
 
-- 一个 PNG 图像内容块；
-- PNG 的本地后备路径和字节数，便于 MCP 客户端不显示图像块时再次读取；
+- 固定长边 2048 px 的规范化 overview/detail PNG；
+- ZWCAD `CapturePreviewImage` 生成的原生视口预览；
+- 所有 PNG 的本地后备路径、像素尺寸、WCS 范围和字节数；
+- `selection_id`、`document_id`、revision 与缺失 Handle；
 - 选择数量、WCS 包围盒和图形单位；
 - 实体句柄、DXF 类型、图层、颜色、线型、可见性；
 - 常见直线、圆、圆弧、多段线、文字和块参照的几何参数。
 
-截图优先使用实体包围盒映射到当前屏幕坐标的可见区域，因此不会临时缩放
-或改变用户视口。屏幕截取不可用时回退到 `CapturePreviewImage`。
+规范图完全由结构化实体数据生成，不依赖屏幕分辨率、窗口前后台或 GUI 主题。
+插件不再调用 `CopyFromScreen`。原生预览仅作为复杂实体和实际 CAD 显示的补充，
+且不会临时缩放或改变用户视口。
 
 ## 环境变量
 
@@ -179,13 +204,13 @@ LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。
 
 ## 当前限制
 
-- 0.1.3 已在 ZWCAD 2026 完成 C#、LISP、绘图和实体检查端到端验证；
-  0.1.5 的 2024 基线单 DLL 已完成编译验证，仍需分别在 2024 和 2026
-  执行 GUI 冒烟测试。
+- 0.2.0 仍需在 ZWCAD 2024 和 2026 完成多实例、多文档和持久化选择的
+  GUI 冒烟测试。
 - C# 超时只能停止 MCP 等待，不能安全中止已经进入 CAD 的代码。
 - 每份不同的 C# 源码会生成一个新程序集；长时间大量运行会增加内存占用。
 - `inspect_selection` 初版只序列化常见实体类型，其余实体仍返回公共属性和包围盒。
-- 图像来自当前可见视口；完全位于屏幕外的几何会使用整视口预览回退。
+- 规范渲染初版精确支持直线、圆、圆弧和二维多段线；其他实体先以包围盒表示。
+- 同一 ZWCAD 进程仍串行执行 CAD 命令，以遵守主线程和命令上下文约束。
 
 更详细的线程和状态设计见
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

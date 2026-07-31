@@ -1,17 +1,98 @@
-# ZWCAD 手工集成测试
+# ZWCAD 2024 手工集成测试
 
 ## 准备
 
 1. 使用 `scripts/build.ps1` 生成 Release 产物。
-2. 启动待测的 ZWCAD 版本并新建空白图纸。
-3. 使用 `NETLOAD` 加载发布目录中统一的
-   `plugin\Zwcad.ControlMcp.Plugin.dll`。
+2. 启动 ZWCAD 2024，并至少打开一张测试图纸。
+3. 使用 `NETLOAD` 加载
+   `artifacts\server-0.2.0\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 执行 `ZWMCPSTATUS`，确认状态为“运行中”。
-5. 从 MCP 客户端连接发布目录中的服务器。
+5. 将 Codex MCP 配置指向 `artifacts\server-0.2.0\zwcad-control-mcp.dll`，
+   然后重启 Codex。
+
+## 实例与文档路由
+
+1. 调用 `list_zwcad_instances`，应返回当前 ZWCAD 进程的 `instance_id`。
+2. 调用 `list_documents`，应返回每张已打开 DWG 的 `document_id`，且只有一张
+   标记为活动文档。
+3. 同时打开第二张 DWG，再次调用应保留第一张图的 ID，并新增第二张。
+4. 对活动文档调用执行工具应成功；显式传入非活动文档 ID 应返回
+   `document_not_active`，且不能在错误图纸中创建实体。
+5. 如同时启动第二个 ZWCAD 进程，`list_zwcad_instances` 应返回两个实例；
+   省略 `instance_id` 的 CAD 工具应要求显式选择实例。
+
+## inspect 与选择集持久化
+
+在图中创建直线、圆、多段线、文字和块参照，调用：
+
+```json
+{
+  "instance_id": "<instance_id>",
+  "document_id": "<document_id>",
+  "prompt": "请选择测试区域",
+  "selection_mode": "user_choice",
+  "selection_label": "测试区域 A",
+  "screenshot": true,
+  "include_geometry": true,
+  "include_properties": true,
+  "user_interaction_timeout_ms": 60000
+}
+```
+
+预期：
+
+- ZWCAD 等待用户正常框选或点选，Codex 不抢占其他 GUI 命令；
+- 返回 `selection_id`、`document_id`、`revision: 1` 和实体参数；
+- 返回 overview/detail 两张规范化 PNG，其像素尺寸和 WCS 范围写入
+  `canonical_render`；
+- 可选原生预览来自 ZWCAD，不应改变当前视口缩放和中心；
+- 用户按 Esc 时返回 `cancelled_by_user`；
+- 超时会取消选择提示，GUI 与后续 MCP 请求仍可继续使用。
+
+随后：
+
+1. 调用 `list_selection_contexts`，应找到“测试区域 A”。
+2. 调用 `get_selection_context(selection_id=...)`，应在不要求重新选择的情况下
+   返回相同实体和新生成的规范化图像。
+3. 再次调用 `inspect_selection`，传入同一个 `selection_id` 并选择不同对象；
+   应保留 ID，`revision` 增加为 2。
+4. 删除其中一个实体后调用 `get_selection_context`，该句柄应出现在
+   `missing_handles`。
+5. 重启 Codex 后再次查询，选择上下文仍应存在；已保存 DWG 在重启 ZWCAD 后
+   也应可按数据库指纹重新关联。
+
+## run_Csharp
+
+将上一步的 `selection_id` 与 `document_id` 一并传入，执行方法体：
+
+```csharp
+Cad.WriteLine($"Saved selection: {Cad.Selection.Count}");
+return new
+{
+    Cad.Selection.SelectionId,
+    Cad.Selection.Count,
+    Cad.Selection.MissingHandles
+};
+```
+
+预期返回保存的选择 ID、有效实体数量和缺失句柄。也可执行交互代码：
+
+```csharp
+var result = Cad.Editor.GetSelection();
+return result.Status == PromptStatus.OK
+    ? result.Value.Count
+    : 0;
+```
 
 ## run_lisp
 
-执行：
+将 `selection_id` 与 `document_id` 一并传入：
+
+```lisp
+(list (sslength *zwmcp-selection*) (getvar "DWGNAME"))
+```
+
+预期 `sslength` 与当前仍有效的保存实体数一致。再测试交互：
 
 ```lisp
 (setq p (getpoint "\n请指定圆心: "))
@@ -22,60 +103,4 @@
   nil)
 ```
 
-预期：
-
-- ZWCAD 请求用户指定圆心；
-- 用户点选后创建半径 100 的圆；
-- 工具返回 Point3d 类型结果；
-- 按 Esc 时不应导致插件退出。
-
-## run_Csharp
-
-执行方法体：
-
-```csharp
-var result = Cad.Editor.GetSelection();
-if (result.Status != PromptStatus.OK)
-{
-    return "cancelled";
-}
-
-Cad.WriteLine($"Selected: {result.Value.Count}");
-return result.Value.Count;
-```
-
-预期：
-
-- ZWCAD 进入标准选择流程；
-- 完成选择后返回实体数量；
-- 选择期间其他 MCP CAD 请求不会同时执行。
-
-## inspect_selection
-
-在图中创建直线、圆、多段线、文字和块参照，然后调用：
-
-```json
-{
-  "prompt": "请选择测试区域",
-  "selection_mode": "user_choice",
-  "screenshot": true,
-  "include_geometry": true,
-  "include_properties": true,
-  "user_interaction_timeout_ms": 60000
-}
-```
-
-预期：
-
-- 工具等待用户选择；
-- 返回 PNG；
-- 返回 `screenshot_captured: true`、有效的 `screenshot_path` 和正的
-  `screenshot_png_bytes`；
-- `structuredContent.entity_count` 与选择数量一致；
-- 实体包含句柄、类型、图层和包围盒；
-- 当前视口缩放和中心不发生变化；
-- 用户按 Esc 时返回 `cancelled_by_user`。
-- 超时后自动取消选择提示，GUI 和后续 MCP 请求均可继续使用。
-
-预先选择实体后，再用 `selection_mode: "implied"` 调用一次。预期直接读取
-预选集；没有预选实体时应立即返回失败，不应打开新的选择提示。
+用户点选后应创建圆；按 Esc 不应导致插件退出，后续 MCP 请求仍能执行。

@@ -18,7 +18,8 @@ public sealed class PluginEntry : IExtensionApplication
     private static PluginEntry? _current;
     private readonly ConcurrentQueue<CadWorkItem> _queue =
         new ConcurrentQueue<CadWorkItem>();
-    private readonly CadExecutionEngine _executionEngine = new CadExecutionEngine();
+    private CadExecutionEngine? _executionEngine;
+    private InstanceRegistrationHost? _instanceRegistration;
     private PipeHost? _pipeHost;
     private Control? _uiDispatcher;
     private int _dispatchPending;
@@ -28,9 +29,11 @@ public sealed class PluginEntry : IExtensionApplication
     {
         AppDomain.CurrentDomain.AssemblyResolve += ResolveLoadedAssembly;
         _current = this;
+        _instanceRegistration = new InstanceRegistrationHost();
+        _executionEngine = new CadExecutionEngine(_instanceRegistration.InstanceId);
         _uiDispatcher = new Control();
         _uiDispatcher.CreateControl();
-        _pipeHost = new PipeHost(Enqueue);
+        _pipeHost = new PipeHost(_instanceRegistration.PipeName, Enqueue);
         _pipeHost.Start();
         PluginLog.Write("Plugin initialized; named-pipe listener is starting.");
 
@@ -45,6 +48,9 @@ public sealed class PluginEntry : IExtensionApplication
         AppDomain.CurrentDomain.AssemblyResolve -= ResolveLoadedAssembly;
         _pipeHost?.Dispose();
         _pipeHost = null;
+        _instanceRegistration?.Dispose();
+        _instanceRegistration = null;
+        _executionEngine = null;
         _uiDispatcher?.Dispose();
         _uiDispatcher = null;
         _current = null;
@@ -183,7 +189,13 @@ public sealed class PluginEntry : IExtensionApplication
             $"Executing request {workItem.Request.RequestId}: {workItem.Request.Operation}.");
         try
         {
-            var response = _executionEngine.Execute(workItem.Request);
+            var response = _executionEngine?.Execute(workItem.Request)
+                           ?? new CadResponse
+                           {
+                               RequestId = workItem.Request.RequestId,
+                               Status = "cad_unavailable",
+                               Message = "ZWCAD Control MCP is not initialized."
+                           };
             workItem.Completion.TrySetResult(response);
             PluginLog.Write(
                 $"Request {workItem.Request.RequestId} completed with {response.Status}.");

@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Zwcad.ControlMcp.Contracts;
 
 namespace Zwcad.ControlMcp.Server;
@@ -13,11 +14,13 @@ internal sealed class McpServer
         "2025-03-26",
         "2024-11-05"
     };
+    private static readonly CanonicalSelectionRenderer CanonicalRenderer = new();
 
     private readonly TextReader _input;
     private readonly TextWriter _output;
     private readonly CadPipeClient _pipeClient = new();
     private readonly RoslynCompiler _compiler = new();
+    private readonly ZwcadInstanceRegistry _instanceRegistry = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
     public McpServer(TextReader input, TextWriter output)
@@ -124,7 +127,7 @@ internal sealed class McpServer
             {
                 name = "zwcad-control-mcp",
                 title = "ZWCAD Control MCP",
-                version = "0.1.5",
+                version = "0.2.0",
                 description = "Interactive ZWCAD control through C#, LISP, and multimodal selection inspection."
             }
         };
@@ -141,93 +144,166 @@ internal sealed class McpServer
             ? argumentElement
             : default;
 
+        if (name == "list_zwcad_instances")
+        {
+            var instances = _instanceRegistry.ListLive();
+            return ToolSuccess(
+                $"Found {instances.Count} running ZWCAD instance(s).",
+                new
+                {
+                    kind = "zwcad_instance_list",
+                    instances = instances.Select(item => new
+                    {
+                        instance_id = item.InstanceId,
+                        process_id = item.ProcessId,
+                        cad_version = item.CadVersion,
+                        cad_install_directory = item.CadInstallDirectory,
+                        registered_at_utc = item.RegisteredAtUtc
+                    })
+                });
+        }
+
+        var liveInstances = _instanceRegistry.ListLive();
+        var requestedInstanceId = OptionalString(arguments, "instance_id");
+        var instance = ResolveInstance(liveInstances, requestedInstanceId);
         var request = new CadRequest
         {
-            RequestId = Guid.NewGuid().ToString("N")
+            RequestId = Guid.NewGuid().ToString("N"),
+            InstanceId = instance.InstanceId,
+            DocumentId = OptionalString(arguments, "document_id"),
+            SelectionId = OptionalString(arguments, "selection_id"),
+            SelectionLabel = OptionalString(arguments, "selection_label")
         };
         var timeout = TimeSpan.FromSeconds(30);
 
-        switch (name)
+        try
         {
-            case "run_Csharp":
+            CadResponse? runtime = null;
+            var requiresActiveDocument =
+                name is "run_Csharp" or "run_lisp" or
+                "inspect_selection" or "get_selection_context";
+            if (requiresActiveDocument)
             {
-                var code = RequiredString(arguments, "code");
-                var runtime = await _pipeClient.SendAsync(
+                runtime = await _pipeClient.SendAsync(
                         new CadRequest
                         {
                             RequestId = Guid.NewGuid().ToString("N"),
-                            Operation = "get_runtime_info"
+                            Operation = "get_runtime_info",
+                            InstanceId = instance.InstanceId,
+                            DocumentId = request.DocumentId
                         },
                         TimeSpan.FromSeconds(10),
-                        cancellationToken)
+                        cancellationToken,
+                        instance.PipeName)
                     .ConfigureAwait(false);
-                if (runtime.Status != "completed" ||
-                    string.IsNullOrWhiteSpace(runtime.CadInstallDirectory))
+                if (runtime.Status != "completed")
                 {
                     return ToolError(
-                        "Cannot determine the active ZWCAD runtime.",
+                        "Cannot resolve the target ZWCAD document.",
                         new
                         {
                             status = runtime.Status,
-                            message = runtime.Message
+                            message = runtime.Message,
+                            instance_id = instance.InstanceId,
+                            document_id = request.DocumentId
                         });
                 }
 
-                var compilation = _compiler.Compile(
-                    code,
-                    runtime.CadInstallDirectory);
-                if (!compilation.Success)
-                {
-                    return ToolError(
-                        "C# compilation failed.",
-                        new
-                        {
-                            status = "compile_error",
-                            diagnostics = compilation.Diagnostics
-                        });
-                }
-
-                request.Operation = "run_csharp";
-                request.Code = code;
-                request.AssemblyBase64 = Convert.ToBase64String(compilation.Assembly!);
-                timeout = ReadTimeout(arguments, "timeout_ms", 30_000);
-                break;
+                request.DocumentId ??= runtime.DocumentId;
             }
-            case "run_lisp":
-                request.Operation = "run_lisp";
-                request.Code = RequiredString(arguments, "code");
-                timeout = ReadTimeout(arguments, "timeout_ms", 30_000);
-                break;
-            case "inspect_selection":
-                request.Operation = "inspect_selection";
-                request.Prompt = OptionalString(arguments, "prompt")
-                                 ?? "请选择需要 AI 理解的区域或实体";
-                request.SelectionMode = OptionalString(arguments, "selection_mode")
-                                        ?? "user_choice";
-                request.Screenshot = OptionalBoolean(arguments, "screenshot", true);
-                request.IncludeGeometry =
-                    OptionalBoolean(arguments, "include_geometry", true);
-                request.IncludeProperties =
-                    OptionalBoolean(arguments, "include_properties", true);
-                request.MaxEntities = Math.Clamp(
-                    OptionalInteger(arguments, "max_entities", 500),
-                    1,
-                    5000);
-                var interactionTimeout = ReadTimeoutMilliseconds(
-                    arguments,
-                    "user_interaction_timeout_ms",
-                    600_000);
-                request.InteractionTimeoutMs = interactionTimeout;
-                timeout = TimeSpan.FromMilliseconds(interactionTimeout + 5_000L);
-                break;
-            default:
-                throw new McpException(-32602, $"Unknown tool: {name}");
-        }
 
-        try
-        {
+            switch (name)
+            {
+                case "list_documents":
+                    request.Operation = "list_documents";
+                    break;
+                case "list_selection_contexts":
+                    request.Operation = "list_selection_contexts";
+                    break;
+                case "get_selection_context":
+                    request.Operation = "get_selection_context";
+                    request.Screenshot = OptionalBoolean(arguments, "screenshot", true);
+                    request.IncludeGeometry =
+                        OptionalBoolean(arguments, "include_geometry", true);
+                    request.IncludeProperties =
+                        OptionalBoolean(arguments, "include_properties", true);
+                    request.MaxEntities = Math.Clamp(
+                        OptionalInteger(arguments, "max_entities", 500),
+                        1,
+                        5000);
+                    break;
+                case "run_Csharp":
+                {
+                    var code = RequiredString(arguments, "code");
+                    if (runtime == null ||
+                        string.IsNullOrWhiteSpace(runtime.CadInstallDirectory))
+                    {
+                        return ToolError(
+                            "Cannot determine the active ZWCAD runtime.",
+                            new { status = "cad_unavailable" });
+                    }
+
+                    var compilation = _compiler.Compile(
+                        code,
+                        runtime.CadInstallDirectory);
+                    if (!compilation.Success)
+                    {
+                        return ToolError(
+                            "C# compilation failed.",
+                            new
+                            {
+                                status = "compile_error",
+                                diagnostics = compilation.Diagnostics
+                            });
+                    }
+
+                    request.Operation = "run_csharp";
+                    request.Code = code;
+                    request.AssemblyBase64 =
+                        Convert.ToBase64String(compilation.Assembly!);
+                    timeout = ReadTimeout(arguments, "timeout_ms", 30_000);
+                    break;
+                }
+                case "run_lisp":
+                    request.Operation = "run_lisp";
+                    request.Code = RequiredString(arguments, "code");
+                    timeout = ReadTimeout(arguments, "timeout_ms", 30_000);
+                    break;
+                case "inspect_selection":
+                    request.Operation = "inspect_selection";
+                    request.Prompt = OptionalString(arguments, "prompt")
+                                     ?? "请选择需要 AI 理解的区域或实体";
+                    request.SelectionMode =
+                        OptionalString(arguments, "selection_mode")
+                        ?? "user_choice";
+                    request.Screenshot =
+                        OptionalBoolean(arguments, "screenshot", true);
+                    request.IncludeGeometry =
+                        OptionalBoolean(arguments, "include_geometry", true);
+                    request.IncludeProperties =
+                        OptionalBoolean(arguments, "include_properties", true);
+                    request.MaxEntities = Math.Clamp(
+                        OptionalInteger(arguments, "max_entities", 500),
+                        1,
+                        5000);
+                    var interactionTimeout = ReadTimeoutMilliseconds(
+                        arguments,
+                        "user_interaction_timeout_ms",
+                        600_000);
+                    request.InteractionTimeoutMs = interactionTimeout;
+                    timeout =
+                        TimeSpan.FromMilliseconds(interactionTimeout + 5_000L);
+                    break;
+                default:
+                    throw new McpException(-32602, $"Unknown tool: {name}");
+            }
+
             var response = await _pipeClient
-                .SendAsync(request, timeout, cancellationToken)
+                .SendAsync(
+                    request,
+                    timeout,
+                    cancellationToken,
+                    instance.PipeName)
                 .ConfigureAwait(false);
             return ToToolResult(response);
         }
@@ -262,8 +338,47 @@ internal sealed class McpServer
                        $"ZWCAD operation finished with status {response.Status}."
             }
         };
+        JsonNode? structuredNode = null;
+        IReadOnlyList<CanonicalImage> canonicalImages =
+            Array.Empty<CanonicalImage>();
+        if (!string.IsNullOrWhiteSpace(response.ResultJson))
+        {
+            structuredNode = JsonNode.Parse(response.ResultJson);
+            try
+            {
+                using var renderDocument = JsonDocument.Parse(response.ResultJson);
+                canonicalImages = CanonicalRenderer.Render(
+                    renderDocument.RootElement,
+                    response.RequestId);
+            }
+            catch
+            {
+                canonicalImages = Array.Empty<CanonicalImage>();
+            }
+        }
+
+        foreach (var image in canonicalImages)
+        {
+            content.Add(new
+            {
+                type = "text",
+                text = $"Canonical {image.Role} render"
+            });
+            content.Add(new
+            {
+                type = "image",
+                data = Convert.ToBase64String(image.PngBytes),
+                mimeType = "image/png"
+            });
+        }
+
         if (!string.IsNullOrWhiteSpace(response.ImageBase64))
         {
+            content.Add(new
+            {
+                type = "text",
+                text = "Native ZWCAD viewport preview"
+            });
             content.Add(new
             {
                 type = "image",
@@ -273,10 +388,32 @@ internal sealed class McpServer
         }
 
         JsonElement structured;
-        if (!string.IsNullOrWhiteSpace(response.ResultJson))
+        if (structuredNode != null)
         {
-            using var parsed = JsonDocument.Parse(response.ResultJson);
-            structured = parsed.RootElement.Clone();
+            if (structuredNode is JsonObject structuredObject &&
+                canonicalImages.Count != 0)
+            {
+                structuredObject["canonical_render"] =
+                    JsonSerializer.SerializeToNode(
+                        new
+                        {
+                            renderer = "zwcad-control-mcp",
+                            images = canonicalImages.Select(image => new
+                            {
+                                role = image.Role,
+                                path = image.Path,
+                                width = image.Width,
+                                height = image.Height,
+                                bounds_wcs = image.BoundsWcs,
+                                png_bytes = image.PngBytes.Length
+                            })
+                        },
+                        ServerJson.Options);
+            }
+
+            structured = JsonSerializer.SerializeToElement(
+                structuredNode,
+                ServerJson.Options);
         }
         else
         {
@@ -307,6 +444,43 @@ internal sealed class McpServer
             structuredContent,
             isError = true
         };
+
+    private static object ToolSuccess(string message, object structuredContent) =>
+        new
+        {
+            content = new[] { new { type = "text", text = message } },
+            structuredContent,
+            isError = false
+        };
+
+    private static InstanceRegistration ResolveInstance(
+        IReadOnlyList<InstanceRegistration> instances,
+        string? requestedInstanceId)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedInstanceId))
+        {
+            return instances.FirstOrDefault(item =>
+                       string.Equals(
+                           item.InstanceId,
+                           requestedInstanceId,
+                           StringComparison.OrdinalIgnoreCase))
+                   ?? throw new McpException(
+                       -32602,
+                       $"ZWCAD instance '{requestedInstanceId}' is not available.");
+        }
+
+        return instances.Count switch
+        {
+            1 => instances[0],
+            0 => throw new McpException(
+                -32602,
+                "No running ZWCAD instance has registered the control plugin."),
+            _ => throw new McpException(
+                -32602,
+                "Multiple ZWCAD instances are available; call list_zwcad_instances " +
+                "and provide instance_id.")
+        };
+    }
 
     private async Task WriteResultAsync(
         JsonElement id,

@@ -69,11 +69,13 @@ internal static class PipeTransport
 internal sealed class PipeHost : IDisposable
 {
     private readonly Action<CadWorkItem> _enqueue;
+    private readonly string _pipeName;
     private readonly CancellationTokenSource _shutdown = new CancellationTokenSource();
     private Task? _acceptLoop;
 
-    public PipeHost(Action<CadWorkItem> enqueue)
+    public PipeHost(string pipeName, Action<CadWorkItem> enqueue)
     {
+        _pipeName = pipeName;
         _enqueue = enqueue;
     }
 
@@ -111,7 +113,7 @@ internal sealed class PipeHost : IDisposable
                 AccessControlType.Allow));
 
             var pipe = new NamedPipeServerStream(
-                ControlProtocol.DefaultPipeName,
+                _pipeName,
                 PipeDirection.InOut,
                 NamedPipeServerStream.MaxAllowedServerInstances,
                 PipeTransmissionMode.Byte,

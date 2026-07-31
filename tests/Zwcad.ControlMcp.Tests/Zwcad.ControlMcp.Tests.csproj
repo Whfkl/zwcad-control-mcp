@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <AssemblyName>Zwcad.ControlMcp.Tests</AssemblyName>
@@ -17,4 +17,3 @@
     <ProjectReference Include="..\..\src\Zwcad.ControlMcp.Server\Zwcad.ControlMcp.Server.csproj" />
   </ItemGroup>
 </Project>
-

@@ -6,9 +6,18 @@ namespace Zwcad.ControlMcp.Contracts;
 
 public static class ControlProtocol
 {
-    public const int Version = 1;
-    public const string DefaultPipeName = "zwcad-control-mcp-v1";
+    public const int Version = 2;
+    public const string PipeNamePrefix = "zwcad-control-mcp-v2";
     public const int MaxMessageBytes = 64 * 1024 * 1024;
+
+    public static string GetPipeName(int processId) =>
+        $"{PipeNamePrefix}-{processId}";
+
+    public static string GetInstanceRegistryDirectory() =>
+        System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ZwcadControlMcp",
+            "instances");
 }
 
 [DataContract]
@@ -52,6 +61,18 @@ public sealed class CadRequest
 
     [DataMember(Name = "interaction_timeout_ms", Order = 13)]
     public int InteractionTimeoutMs { get; set; } = 600000;
+
+    [DataMember(Name = "instance_id", Order = 14, EmitDefaultValue = false)]
+    public string? InstanceId { get; set; }
+
+    [DataMember(Name = "document_id", Order = 15, EmitDefaultValue = false)]
+    public string? DocumentId { get; set; }
+
+    [DataMember(Name = "selection_id", Order = 16, EmitDefaultValue = false)]
+    public string? SelectionId { get; set; }
+
+    [DataMember(Name = "selection_label", Order = 17, EmitDefaultValue = false)]
+    public string? SelectionLabel { get; set; }
 }
 
 [DataContract]
@@ -92,6 +113,37 @@ public sealed class CadResponse
 
     [DataMember(Name = "cad_install_directory", Order = 12, EmitDefaultValue = false)]
     public string? CadInstallDirectory { get; set; }
+
+    [DataMember(Name = "instance_id", Order = 13, EmitDefaultValue = false)]
+    public string? InstanceId { get; set; }
+
+    [DataMember(Name = "document_id", Order = 14, EmitDefaultValue = false)]
+    public string? DocumentId { get; set; }
+}
+
+[DataContract]
+public sealed class InstanceRegistration
+{
+    [DataMember(Name = "instance_id", Order = 1)]
+    public string InstanceId { get; set; } = string.Empty;
+
+    [DataMember(Name = "process_id", Order = 2)]
+    public int ProcessId { get; set; }
+
+    [DataMember(Name = "process_start_utc_ticks", Order = 3)]
+    public long ProcessStartUtcTicks { get; set; }
+
+    [DataMember(Name = "pipe_name", Order = 4)]
+    public string PipeName { get; set; } = string.Empty;
+
+    [DataMember(Name = "cad_version", Order = 5)]
+    public string CadVersion { get; set; } = string.Empty;
+
+    [DataMember(Name = "cad_install_directory", Order = 6)]
+    public string CadInstallDirectory { get; set; } = string.Empty;
+
+    [DataMember(Name = "registered_at_utc", Order = 7)]
+    public DateTime RegisteredAtUtc { get; set; }
 }
 
 [DataContract]

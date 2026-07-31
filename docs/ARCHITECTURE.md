@@ -1,58 +1,77 @@
 # 架构说明
 
+## 目标
+
+0.2.0 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
+
+```text
+instance_id → document_id → selection_id
+```
+
+因此 MCP 客户端可以稳定地区分多个 ZWCAD 进程、同一进程中的多个 DWG，
+并在后续多轮对话和多次工具调用中重新使用同一个选择集。
+
 ## 进程边界
 
 ```text
 MCP Client
     │ stdio / JSON-RPC
     ▼
-Zwcad.ControlMcp.Server (.NET 8)
+Zwcad.ControlMcp.Server (.NET 8, Windows)
     ├─ MCP tool router
+    ├─ ZWCAD instance discovery
     ├─ Roslyn compiler
+    ├─ canonical selection renderer
     └─ named-pipe client
-             │ framed UTF-8 JSON
+             │ per-process pipe / framed UTF-8 JSON
              ▼
 Zwcad.ControlMcp.Plugin (.NET Framework 4.8)
     ├─ background pipe listener
     ├─ FIFO request queue
-    ├─ idle dispatcher
-    ├─ C# executor
-    ├─ LISP executor
+    ├─ UI command dispatcher
+    ├─ document registry
+    ├─ persistent selection registry
+    ├─ C# / LISP executor
     └─ selection inspector
-             │ command context only
+             │ ZWCAD command context
              ▼
 ZWCAD Document / Database / Editor
 ```
 
-MCP Server 不引用正在运行的 CAD 对象。插件的管道线程也不调用 ZWCAD API。
-所有 API 调用最终都经过主线程空闲事件和
-`DocumentManager.ExecuteInCommandContextAsync`。
+MCP Server 不引用正在运行的 CAD 对象，插件的管道线程也不调用 ZWCAD API。
+请求先进入 FIFO 队列，再通过隐藏命令 `ZWMCPDISPATCH` 投递到 ZWCAD 的命令流。
+这样插件可长期后台运行，而所有数据库、编辑器和交互 API 都在合法的 GUI 命令
+上下文中串行执行。
 
-## 请求状态
+## 请求状态与 GUI 协作
 
 ```text
 received
   → queued
-  → waiting_for_cad_idle
+  → waiting_for_cad_command_context
   → running
   → awaiting_cad_user (optional)
   → capturing_context (inspect only)
   → completed | cancelled_by_user | runtime_error
 ```
 
-插件使用一个 FIFO 队列和一个 `_dispatchPending` 原子标记，保证任意时刻只有
-一个 MCP 请求进入 CAD 命令上下文。
+插件使用 FIFO 队列和原子调度标记，任意时刻只允许一个 MCP 请求进入 CAD。
+如果 ZWCAD 正在执行用户命令，请求留在命令流中等待；插件不切换文档、不抢占
+当前命令，也不在后台线程并发修改图形。
 
-当 C# 或 LISP 调用交互 API 时，执行线程停留在当前 ZWCAD 命令上下文，
-等待用户选择、输入或取消。此时没有后台线程并发修改图形，其他 MCP 请求继续
-留在队列中。
+交互式 C#、LISP 和 inspect 在正常 ZWCAD 命令上下文中等待用户选择、点取或
+输入。等待期间其余 MCP 请求继续排队。
 
-## IPC
+## 多实例与 IPC
 
-命名管道名称：
+每个插件进程启动时向当前用户的本地应用数据目录写入一个短生命周期实例登记，
+内容包含 `instance_id`、进程号、进程启动时间、CAD 版本、安装目录和管道名。
+MCP Server 读取登记时会验证进程仍然存活，并忽略陈旧记录。
+
+每个进程使用独立管道：
 
 ```text
-zwcad-control-mcp-v1
+zwcad-control-mcp-v2-<process-id>
 ```
 
 每个连接传输一个请求和一个响应：
@@ -62,8 +81,35 @@ zwcad-control-mcp-v1
 UTF-8 JSON payload
 ```
 
-最大消息大小为 64 MiB，以容纳 Roslyn 程序集和 PNG。服务端管道 ACL 只授予
-当前 Windows 用户读写和创建实例权限。
+最大消息大小为 64 MiB。管道只允许当前 Windows 用户访问。当仅运行一个已登记
+实例时可省略 `instance_id`；存在多个实例时必须显式指定。
+
+## 文档注册与路由
+
+插件枚举当前进程的 `DocumentManager` 并返回 `document_id`、文件名、完整路径、
+数据库指纹、保存状态和是否为活动文档。
+
+已保存图纸的 ID 由数据库指纹稳定生成；未保存图纸只保证在当前 ZWCAD 会话中
+稳定。执行工具可携带 `document_id`。初版不会为了 MCP 请求自动切换活动文档：
+若目标文档不是活动文档，会返回 `document_not_active`，避免命令落入错误图纸。
+
+## 持久选择上下文
+
+`inspect_selection` 将选择结果保存为由句柄组成的记录，并返回 `selection_id`。
+记录包含所属文档、标签、修订号和时间戳，保存在当前用户的本地应用数据目录。
+
+后续调用可以：
+
+- 用 `list_selection_contexts` 查找已保存选择；
+- 用 `get_selection_context` 重新取得实体参数和图像；
+- 把 `selection_id` 传给 `run_Csharp` 或 `run_lisp`；
+- 再次调用 `inspect_selection` 更新同一个选择上下文，修订号随之增加。
+
+插件每次使用时都将持久化句柄重新解析为当前数据库的 `ObjectId`。已删除或失效
+的实体进入 `missing_handles`，不会误指向其他对象。
+
+C# 通过 `Cad.Selection` 访问解析后的选择。LISP 中预置
+`*zwmcp-selection*` 选择集。
 
 ## C# 执行
 
@@ -81,39 +127,28 @@ public sealed class SubmittedScript : IZwcadScript
 ```
 
 Roslyn 使用 .NET Framework 4.8 引用程序集、目标 ZWCAD 程序集和插件程序集
-编译内存 DLL。插件收到字节后使用 `Assembly.Load` 加载并执行入口。
-
-编译发生在 MCP 进程，不阻塞 ZWCAD GUI；入口执行发生在 CAD 命令上下文。
+编译内存 DLL。编译发生在 MCP 进程；插件收到字节后用 `Assembly.Load` 加载，
+并在 CAD 命令上下文执行入口。
 
 ## LISP 执行
 
-插件不模拟命令行输入。执行流程为：
+插件将源码包装为 `(progn ...)`，先建立 `*zwmcp-selection*`，然后通过
+ZWCAD 原生 `zcedEvaluateLisp` 执行并把 `ResultBuffer` 转为结构化返回值。
+`ssget`、`entsel`、`getpoint` 等交互函数因此保持正常 ZWCAD 行为。
 
-1. 将源码包装为 `(progn ...)`；
-2. `Application.Invoke` 调用 LISP `read`；
-3. 将读取出的表达式传给 LISP `eval`；
-4. 把返回的 `ResultBuffer` 转换为结构化值列表。
+## inspect 与规范化渲染
 
-因此 `ssget`、`entsel`、`getpoint` 等交互函数会表现为正常 ZWCAD 交互。
+语义路径在插件内的只读事务中完成，返回选择的 WCS 总包围盒、公共属性以及
+直线、圆、圆弧和多段线等常见实体的几何参数。
 
-## inspect_selection
+视觉路径由 MCP Server 根据这些实体数据生成两张固定风格 PNG：
 
-选择完成后执行两条输出路径。
+1. overview：较大边距，用于理解选择对象与周边空间关系；
+2. detail：较小边距，用于观察实体、句柄和局部结构。
 
-视觉路径：
+渲染使用固定长边、颜色、线宽和 WCS→图像变换，不依赖显示器分辨率、DPI、
+窗口遮挡、当前缩放或显卡设置。插件还可返回 `CapturePreviewImage` 原生预览，
+作为复杂实体和实际 CAD 显示效果的补充，但不再使用桌面截图。
 
-1. 聚合全部选择实体的 WCS 包围盒；
-2. 使用 `Editor.PointToScreen` 投影八个包围盒角点；
-3. 在当前可见屏幕中增加边距并截取 PNG；
-4. 截图失败时使用 `Document.CapturePreviewImage`。
-
-语义路径：
-
-1. 在只读事务中遍历选择集；
-2. 聚合全部实体的范围；
-3. 按 `max_entities` 限制详细序列化数量；
-4. 输出公共属性和常见类型的几何参数。
-
-MCP 返回同时包含 `ImageContent` 和 `structuredContent`，使多模态模型可以交叉
-理解视觉布局与精确 CAD 参数。
-
+当前规范化渲染器对 LINE、LWPOLYLINE、CIRCLE、ARC 做几何绘制；其他类型以
+包围盒降级显示。后续可逐步增加文字、块、填充和曲线的专用渲染器。
