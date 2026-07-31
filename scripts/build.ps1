@@ -9,7 +9,12 @@ $ErrorActionPreference = 'Stop'
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $solution = Join-Path $repositoryRoot 'zwcad-control-mcp.slnx'
 $serverProject = Join-Path $repositoryRoot 'src\Zwcad.ControlMcp.Server\Zwcad.ControlMcp.Server.csproj'
-$artifactDirectory = Join-Path $repositoryRoot 'artifacts\server'
+[xml]$serverProjectXml = Get-Content -Raw -LiteralPath $serverProject
+$releaseVersion = [string]$serverProjectXml.Project.PropertyGroup.Version
+if ([string]::IsNullOrWhiteSpace($releaseVersion)) {
+    throw 'The MCP server project does not define a Version.'
+}
+$artifactDirectory = Join-Path $repositoryRoot "artifacts\server-$releaseVersion"
 
 if (-not (Test-Path -LiteralPath (Join-Path $ZwcadDir 'ZwManaged.dll'))) {
     throw "ZWCAD SDK assemblies were not found in '$ZwcadDir'."
@@ -40,4 +45,3 @@ Write-Host ''
 Write-Host 'Build completed.'
 Write-Host "ZWCAD NETLOAD plugin: $pluginPath"
 Write-Host "MCP server assembly:  $serverPath"
-

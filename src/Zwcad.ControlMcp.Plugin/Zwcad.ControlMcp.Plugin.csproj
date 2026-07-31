@@ -3,6 +3,7 @@
     <TargetFramework>net48</TargetFramework>
     <AssemblyName>Zwcad.ControlMcp.Plugin</AssemblyName>
     <RootNamespace>Zwcad.ControlMcp.Plugin</RootNamespace>
+    <Version>0.1.1</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <ZwcadDir Condition="'$(ZwcadDir)' == ''">C:\Program Files\ZWSOFT\ZWCAD 2026</ZwcadDir>
   </PropertyGroup>
@@ -23,4 +24,3 @@
     <Reference Include="WindowsBase" />
   </ItemGroup>
 </Project>
-

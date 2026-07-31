@@ -44,9 +44,9 @@ pwsh.exe -NoProfile -File .\scripts\build.ps1 `
 构建成功后主要文件位于：
 
 ```text
-artifacts/server/zwcad-control-mcp.dll
-artifacts/server/plugin/Zwcad.ControlMcp.Plugin.dll
-artifacts/server/plugin/Zwcad.ControlMcp.Contracts.dll
+artifacts/server-0.1.1/zwcad-control-mcp.dll
+artifacts/server-0.1.1/plugin/Zwcad.ControlMcp.Plugin.dll
+artifacts/server-0.1.1/plugin/Zwcad.ControlMcp.Contracts.dll
 ```
 
 ## 在 ZWCAD 中加载
@@ -54,7 +54,7 @@ artifacts/server/plugin/Zwcad.ControlMcp.Contracts.dll
 1. 启动 ZWCAD 并打开一个图纸。
 2. 执行 `NETLOAD`。
 3. 选择
-   `artifacts\server\plugin\Zwcad.ControlMcp.Plugin.dll`。
+   `artifacts\server-0.1.1\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 命令行应显示插件已启动。
 5. 执行 `ZWMCPSTATUS` 可查看监听状态和排队数量。
 
@@ -72,7 +72,7 @@ artifacts/server/plugin/Zwcad.ControlMcp.Contracts.dll
     "zwcad-control": {
       "command": "dotnet",
       "args": [
-        "C:\\work\\zwcad-control-mcp\\artifacts\\server\\zwcad-control-mcp.dll"
+        "C:\\work\\zwcad-control-mcp\\artifacts\\server-0.1.1\\zwcad-control-mcp.dll"
       ],
       "env": {
         "ZWCAD_DIR": "C:\\Program Files\\ZWSOFT\\ZWCAD 2026"
@@ -187,4 +187,3 @@ MCP Server 会把多条表达式包裹在一个 `progn` 中，通过 ZWCAD 的
 
 更详细的线程和状态设计见
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
-

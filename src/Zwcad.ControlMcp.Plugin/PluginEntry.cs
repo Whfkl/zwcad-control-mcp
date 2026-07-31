@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
-using System.Threading.Tasks;
+using System.Windows.Forms;
 using Zwcad.ControlMcp.Contracts;
 using ZwSoft.ZwCAD.Runtime;
 using CadApplication = ZwSoft.ZwCAD.ApplicationServices.Application;
@@ -13,18 +13,23 @@ namespace Zwcad.ControlMcp.Plugin;
 
 public sealed class PluginEntry : IExtensionApplication
 {
+    private static PluginEntry? _current;
     private readonly ConcurrentQueue<CadWorkItem> _queue =
         new ConcurrentQueue<CadWorkItem>();
     private readonly CadExecutionEngine _executionEngine = new CadExecutionEngine();
     private PipeHost? _pipeHost;
+    private Control? _uiDispatcher;
     private int _dispatchPending;
     private bool _terminated;
 
     public void Initialize()
     {
+        _current = this;
+        _uiDispatcher = new Control();
+        _uiDispatcher.CreateControl();
         _pipeHost = new PipeHost(Enqueue);
         _pipeHost.Start();
-        CadApplication.Idle += OnApplicationIdle;
+        PluginLog.Write("Plugin initialized; named-pipe listener is starting.");
 
         var editor = CadApplication.DocumentManager.MdiActiveDocument?.Editor;
         editor?.WriteMessage(
@@ -34,9 +39,12 @@ public sealed class PluginEntry : IExtensionApplication
     public void Terminate()
     {
         _terminated = true;
-        CadApplication.Idle -= OnApplicationIdle;
         _pipeHost?.Dispose();
         _pipeHost = null;
+        _uiDispatcher?.Dispose();
+        _uiDispatcher = null;
+        _current = null;
+        PluginLog.Write("Plugin terminated.");
 
         while (_queue.TryDequeue(out var item))
         {
@@ -50,11 +58,18 @@ public sealed class PluginEntry : IExtensionApplication
     }
 
     [CommandMethod("ZWMCPSTATUS", CommandFlags.Session)]
-    public void ShowStatus()
+    public static void ShowStatus()
     {
+        var current = _current;
         var editor = CadApplication.DocumentManager.MdiActiveDocument?.Editor;
         editor?.WriteMessage(
-            $"\n[ZWCAD Control MCP] 监听状态：{(_terminated ? "已停止" : "运行中")}，等待请求：{_queue.Count}。");
+            $"\n[ZWCAD Control MCP] 监听状态：{(current == null || current._terminated ? "已停止" : "运行中")}，等待请求：{current?._queue.Count ?? 0}。");
+    }
+
+    [CommandMethod("ZWMCPDISPATCH", CommandFlags.NoHistory)]
+    public static void DispatchQueuedRequest()
+    {
+        _current?.ExecuteNextInCommandContext();
     }
 
     private void Enqueue(CadWorkItem workItem)
@@ -71,9 +86,30 @@ public sealed class PluginEntry : IExtensionApplication
         }
 
         _queue.Enqueue(workItem);
+        PluginLog.Write(
+            $"Request {workItem.Request.RequestId} enqueued: {workItem.Request.Operation}.");
+        PostDispatchRequest();
     }
 
-    private void OnApplicationIdle(object? sender, EventArgs eventArgs)
+    private void PostDispatchRequest()
+    {
+        var dispatcher = _uiDispatcher;
+        if (_terminated || dispatcher == null || dispatcher.IsDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            dispatcher.BeginInvoke((Action)QueueCadCommand);
+        }
+        catch (System.Exception exception)
+        {
+            PluginLog.Write("Failed to post to the ZWCAD UI thread: " + exception);
+        }
+    }
+
+    private void QueueCadCommand()
     {
         if (_terminated ||
             Interlocked.CompareExchange(ref _dispatchPending, 1, 0) != 0)
@@ -81,36 +117,51 @@ public sealed class PluginEntry : IExtensionApplication
             return;
         }
 
+        if (_queue.IsEmpty)
+        {
+            Interlocked.Exchange(ref _dispatchPending, 0);
+            return;
+        }
+
+        var document = CadApplication.DocumentManager.MdiActiveDocument;
+        if (document == null)
+        {
+            FailNext("ZWCAD has no active document.");
+            return;
+        }
+
+        try
+        {
+            PluginLog.Write("Queueing ZWMCPDISPATCH in the ZWCAD command stream.");
+            document.SendStringToExecute(
+                "ZWMCPDISPATCH ",
+                false,
+                false,
+                false);
+        }
+        catch (System.Exception exception)
+        {
+            PluginLog.Write("Failed to queue ZWMCPDISPATCH: " + exception);
+            FailNext(exception.ToString());
+        }
+    }
+
+    private void ExecuteNextInCommandContext()
+    {
         if (!_queue.TryDequeue(out var workItem))
         {
             Interlocked.Exchange(ref _dispatchPending, 0);
             return;
         }
 
-        try
-        {
-            CadApplication.DocumentManager.ExecuteInCommandContextAsync(
-                _ => ExecuteInCommandContextAsync(workItem),
-                null);
-        }
-        catch (System.Exception exception)
-        {
-            workItem.Completion.TrySetResult(new CadResponse
-            {
-                RequestId = workItem.Request.RequestId,
-                Status = "runtime_error",
-                Message = exception.ToString()
-            });
-            Interlocked.Exchange(ref _dispatchPending, 0);
-        }
-    }
-
-    private Task ExecuteInCommandContextAsync(CadWorkItem workItem)
-    {
+        PluginLog.Write(
+            $"Executing request {workItem.Request.RequestId}: {workItem.Request.Operation}.");
         try
         {
             var response = _executionEngine.Execute(workItem.Request);
             workItem.Completion.TrySetResult(response);
+            PluginLog.Write(
+                $"Request {workItem.Request.RequestId} completed with {response.Status}.");
         }
         catch (System.Exception exception)
         {
@@ -120,12 +171,35 @@ public sealed class PluginEntry : IExtensionApplication
                 Status = "runtime_error",
                 Message = exception.ToString()
             });
+            PluginLog.Write(
+                $"Request {workItem.Request.RequestId} failed: {exception}");
         }
         finally
         {
             Interlocked.Exchange(ref _dispatchPending, 0);
+            if (!_queue.IsEmpty)
+            {
+                PostDispatchRequest();
+            }
+        }
+    }
+
+    private void FailNext(string message)
+    {
+        if (_queue.TryDequeue(out var workItem))
+        {
+            workItem.Completion.TrySetResult(new CadResponse
+            {
+                RequestId = workItem.Request.RequestId,
+                Status = "cad_unavailable",
+                Message = message
+            });
         }
 
-        return Task.FromResult(0);
+        Interlocked.Exchange(ref _dispatchPending, 0);
+        if (!_queue.IsEmpty)
+        {
+            PostDispatchRequest();
+        }
     }
 }
