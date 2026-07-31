@@ -5,7 +5,7 @@
     <RootNamespace>Zwcad.ControlMcp.Plugin</RootNamespace>
     <Version>0.1.4</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <ZwcadDir Condition="'$(ZwcadDir)' == ''">C:\Program Files\ZWSOFT\ZWCAD 2026</ZwcadDir>
+    <ZwcadDir Condition="'$(ZwcadDir)' == ''">C:\Program Files\ZWSOFT\ZWCAD 2024</ZwcadDir>
   </PropertyGroup>
 
   <ItemGroup>

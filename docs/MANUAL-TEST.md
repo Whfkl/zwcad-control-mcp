@@ -4,8 +4,8 @@
 
 1. 使用 `scripts/build.ps1` 生成 Release 产物。
 2. 启动待测的 ZWCAD 版本并新建空白图纸。
-3. 使用 `NETLOAD` 加载主版本匹配的插件，例如 ZWCAD 2024 使用
-   `plugin-2024\Zwcad.ControlMcp.Plugin.dll`。
+3. 使用 `NETLOAD` 加载发布目录中统一的
+   `plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 执行 `ZWMCPSTATUS`，确认状态为“运行中”。
 5. 从 MCP 客户端连接发布目录中的服务器。
 

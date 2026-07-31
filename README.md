@@ -18,15 +18,16 @@
 ## 目标环境与版本兼容
 
 - Windows
-- ZWCAD 2023、2024、2025、2026（插件必须针对对应主版本构建）
+- ZWCAD 2024、2025、2026
 - ZWCAD 插件：.NET Framework 4.8
 - MCP Server：.NET 8
 - 构建 SDK：.NET SDK 10.0.302
 
-ZWCAD 托管程序集的版本号随主版本变化，因此不承诺用同一份插件 DLL
-跨主版本加载。构建脚本会探测本机已安装的 2023–2026 版本，并为每个版本
-生成独立插件。本项目已使用本机 ZWCAD 2024 和 2026 SDK 完成编译验证；
-2023 需要在安装了 ZWCAD 2023 的机器上执行同一构建脚本后验证。
+插件统一以 ZWCAD 2024 SDK 作为最低 API 基线，发布一个 DLL 供
+ZWCAD 2024–2026 使用。`ZwManaged.dll` 和 `ZwDatabaseMgd.dll` 没有强名称，
+新版 ZWCAD 会提供同名托管程序集；插件代码只调用 2024 已存在的 API。
+动态 C# 则由 MCP Server 根据当前运行的 ZWCAD 安装目录选择对应引用。
+ZWCAD 2023 不在当前兼容承诺内。
 
 ## 构建
 
@@ -40,18 +41,7 @@ pwsh.exe -NoProfile -File .\scripts\build.ps1
 
 ```powershell
 pwsh.exe -NoProfile -File .\scripts\build.ps1 `
-  -ZwcadDir 'C:\Program Files\ZWSOFT\ZWCAD 2026'
-```
-
-为未安装在标准目录中的版本生成兼容插件：
-
-```powershell
-pwsh.exe -NoProfile -File .\scripts\build.ps1 `
-  -ZwcadDir 'C:\Program Files\ZWSOFT\ZWCAD 2026' `
-  -CompatibilityZwcadDirs @(
-    'C:\Program Files\ZWSOFT\ZWCAD 2023',
-    'C:\Program Files\ZWSOFT\ZWCAD 2024'
-  )
+  -ZwcadDir 'C:\Program Files\ZWSOFT\ZWCAD 2024'
 ```
 
 构建成功后主要文件位于：
@@ -59,16 +49,14 @@ pwsh.exe -NoProfile -File .\scripts\build.ps1 `
 ```text
 artifacts/server-0.1.4/zwcad-control-mcp.dll
 artifacts/server-0.1.4/plugin/Zwcad.ControlMcp.Plugin.dll
-artifacts/server-0.1.4/plugin-2024/Zwcad.ControlMcp.Plugin.dll
-artifacts/server-0.1.4/plugin-2026/Zwcad.ControlMcp.Plugin.dll
 ```
 
 ## 在 ZWCAD 中加载
 
 1. 启动 ZWCAD 并打开一个图纸。
 2. 执行 `NETLOAD`。
-3. 选择与 ZWCAD 主版本一致的插件，例如
-   `artifacts\server-0.1.4\plugin-2024\Zwcad.ControlMcp.Plugin.dll`。
+3. 选择
+   `artifacts\server-0.1.4\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 命令行应显示插件已启动。
 5. 执行 `ZWMCPSTATUS` 可查看监听状态和排队数量。
 
@@ -191,8 +179,9 @@ LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。
 
 ## 当前限制
 
-- 已在 ZWCAD 2026 完成 C#、LISP、绘图和实体检查端到端验证；ZWCAD 2024
-  已完成针对其 SDK 的独立编译，仍需执行 GUI 端到端验证；2023 尚未实机验证。
+- 0.1.3 已在 ZWCAD 2026 完成 C#、LISP、绘图和实体检查端到端验证；
+  0.1.4 的 2024 基线单 DLL 已完成编译验证，仍需分别在 2024 和 2026
+  执行 GUI 冒烟测试。
 - C# 超时只能停止 MCP 等待，不能安全中止已经进入 CAD 的代码。
 - 每份不同的 C# 源码会生成一个新程序集；长时间大量运行会增加内存占用。
 - `inspect_selection` 初版只序列化常见实体类型，其余实体仍返回公共属性和包围盒。
