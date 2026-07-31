@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "zwcad-control": {
+      "command": "dotnet",
+      "args": [
+        "C:\\absolute\\path\\to\\zwcad-control-mcp\\artifacts\\server\\zwcad-control-mcp.dll"
+      ],
+      "env": {
+        "ZWCAD_DIR": "C:\\Program Files\\ZWSOFT\\ZWCAD 2026"
+      }
+    }
+  }
+}

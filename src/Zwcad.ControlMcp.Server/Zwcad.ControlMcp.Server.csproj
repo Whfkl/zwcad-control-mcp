@@ -29,4 +29,16 @@
       SkipUnchangedFiles="true"
       Condition="Exists('%(PluginFiles.FullPath)')" />
   </Target>
+
+  <Target Name="CopyPluginForPublish" AfterTargets="Publish">
+    <ItemGroup>
+      <PublishedPluginFiles Include="..\Zwcad.ControlMcp.Plugin\bin\$(Configuration)\net48\Zwcad.ControlMcp.Plugin.dll" />
+      <PublishedPluginFiles Include="..\Zwcad.ControlMcp.Plugin\bin\$(Configuration)\net48\Zwcad.ControlMcp.Contracts.dll" />
+    </ItemGroup>
+    <Copy
+      SourceFiles="@(PublishedPluginFiles)"
+      DestinationFolder="$(PublishDir)plugin"
+      SkipUnchangedFiles="true"
+      Condition="Exists('%(PublishedPluginFiles.FullPath)')" />
+  </Target>
 </Project>

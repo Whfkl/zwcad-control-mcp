@@ -53,7 +53,8 @@ internal sealed class SelectionInspector
         Extents3d? aggregateBounds = null;
         using (var transaction = document.Database.TransactionManager.StartOpenCloseTransaction())
         {
-            foreach (var objectId in objectIds.Take(Math.Max(1, request.MaxEntities)))
+            var serializedCount = 0;
+            foreach (var objectId in objectIds)
             {
                 var entity = transaction.GetObject(objectId, OpenMode.ForRead, false) as Entity;
                 if (entity == null)
@@ -61,11 +62,15 @@ internal sealed class SelectionInspector
                     continue;
                 }
 
-                var entitySnapshot = CreateEntitySnapshot(
-                    entity,
-                    request.IncludeGeometry,
-                    request.IncludeProperties);
-                snapshot.Entities.Add(entitySnapshot);
+                if (serializedCount < Math.Max(1, request.MaxEntities))
+                {
+                    var entitySnapshot = CreateEntitySnapshot(
+                        entity,
+                        request.IncludeGeometry,
+                        request.IncludeProperties);
+                    snapshot.Entities.Add(entitySnapshot);
+                    serializedCount++;
+                }
 
                 if (TryGetExtents(entity, out var extents))
                 {
@@ -204,7 +209,7 @@ internal sealed class SelectionInspector
             case Polyline polyline:
                 snapshot.Properties["closed"] = polyline.Closed.ToString();
                 snapshot.Properties["length"] = Number(polyline.Length);
-                TryAddArea(snapshot, polyline.Area);
+                TryAddArea(snapshot, polyline);
                 for (var index = 0; index < polyline.NumberOfVertices; index++)
                 {
                     snapshot.Vertices.Add(Point(polyline.GetPoint3dAt(index)));
@@ -233,11 +238,19 @@ internal sealed class SelectionInspector
         return snapshot;
     }
 
-    private static void TryAddArea(EntitySnapshot snapshot, double area)
+    private static void TryAddArea(EntitySnapshot snapshot, Polyline polyline)
     {
-        if (!double.IsNaN(area) && !double.IsInfinity(area))
+        try
         {
-            snapshot.Properties["area"] = Number(area);
+            var area = polyline.Area;
+            if (!double.IsNaN(area) && !double.IsInfinity(area))
+            {
+                snapshot.Properties["area"] = Number(area);
+            }
+        }
+        catch
+        {
+            // Open polylines and malformed geometry may not expose an area.
         }
     }
 

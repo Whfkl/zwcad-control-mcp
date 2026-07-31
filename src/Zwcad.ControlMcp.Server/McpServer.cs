@@ -28,6 +28,7 @@ internal sealed class McpServer
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        var pending = new List<Task>();
         while (!cancellationToken.IsCancellationRequested)
         {
             var line = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
@@ -41,7 +42,13 @@ internal sealed class McpServer
                 continue;
             }
 
-            _ = ProcessLineAsync(line, cancellationToken);
+            pending.RemoveAll(task => task.IsCompleted);
+            pending.Add(ProcessLineAsync(line, cancellationToken));
+        }
+
+        if (pending.Count != 0)
+        {
+            await Task.WhenAll(pending).ConfigureAwait(false);
         }
     }
 
@@ -179,7 +186,10 @@ internal sealed class McpServer
                     OptionalBoolean(arguments, "include_geometry", true);
                 request.IncludeProperties =
                     OptionalBoolean(arguments, "include_properties", true);
-                request.MaxEntities = OptionalInteger(arguments, "max_entities", 500);
+                request.MaxEntities = Math.Clamp(
+                    OptionalInteger(arguments, "max_entities", 500),
+                    1,
+                    5000);
                 timeout = ReadTimeout(arguments, "user_interaction_timeout_ms", 600_000);
                 break;
             default:
@@ -361,4 +371,3 @@ internal sealed class McpException : Exception
 
     public int Code { get; }
 }
-

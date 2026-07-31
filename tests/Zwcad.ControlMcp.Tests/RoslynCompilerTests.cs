@@ -9,12 +9,15 @@ public sealed class RoslynCompilerTests
     public void CompilesCodeAgainstZwcadAndPluginContracts()
     {
         var repositoryRoot = FindRepositoryRoot();
+        var configuration = new DirectoryInfo(AppContext.BaseDirectory)
+            .Parent?
+            .Name ?? "Debug";
         var pluginPath = Path.Combine(
             repositoryRoot,
             "src",
             "Zwcad.ControlMcp.Plugin",
             "bin",
-            "Debug",
+            configuration,
             "net48",
             "Zwcad.ControlMcp.Plugin.dll");
         Environment.SetEnvironmentVariable("ZWCAD_CONTROL_PLUGIN_PATH", pluginPath);
