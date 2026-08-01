@@ -58,14 +58,21 @@ internal sealed class CadExecutionEngine
                     stopwatch);
             }
 
-            if (request.Operation == "list_selection_contexts")
+            if (request.Operation == "read_selection")
             {
-                var selections = _selectionRegistry.List(
-                    _documentRegistry.List(),
-                    request.DocumentId);
+                if (string.IsNullOrWhiteSpace(request.SelectionId))
+                {
+                    return Failure(
+                        request,
+                        "selection_ref_required",
+                        "selection_ref is required.",
+                        stopwatch);
+                }
+
+                var snapshot = _selectionRegistry.Read(request.SelectionId!);
                 return CompleteWithoutDocument(
                     request,
-                    WireJson.Serialize(selections),
+                    WireJson.Serialize(snapshot),
                     stopwatch);
             }
 
@@ -114,17 +121,17 @@ internal sealed class CadExecutionEngine
                 case "run_lisp":
                     response = RunLisp(request, selection);
                     break;
-                case "inspect_selection":
+                case "save_selection":
                     response = _selectionInspector.Inspect(
                         request,
                         documentRecord,
                         _selectionRegistry);
                     break;
-                case "get_selection_context":
-                    response = _selectionInspector.InspectSaved(
+                case "capture":
+                    response = _selectionInspector.Capture(
                         request,
                         documentRecord,
-                        _selectionRegistry);
+                        selection);
                     break;
                 case "get_runtime_info":
                     response = new CadResponse

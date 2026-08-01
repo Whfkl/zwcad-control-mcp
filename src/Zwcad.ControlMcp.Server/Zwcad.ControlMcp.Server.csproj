@@ -4,7 +4,7 @@
     <TargetFramework>net48</TargetFramework>
     <AssemblyName>zwcad-control-mcp</AssemblyName>
     <RootNamespace>Zwcad.ControlMcp.Server</RootNamespace>
-    <Version>0.3.0</Version>
+    <Version>0.3.2</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
 

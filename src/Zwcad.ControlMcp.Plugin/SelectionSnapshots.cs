@@ -39,7 +39,7 @@ internal sealed class SelectionSnapshot
     [DataMember(Name = "pdf_bytes", Order = 11)]
     public int PdfBytes { get; set; }
 
-    [DataMember(Name = "selection_id", Order = 12)]
+    [DataMember(Name = "selection_ref", Order = 12)]
     public string SelectionId { get; set; } = string.Empty;
 
     [DataMember(Name = "document_id", Order = 13)]

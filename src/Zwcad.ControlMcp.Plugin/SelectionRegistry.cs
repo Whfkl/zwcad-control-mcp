@@ -102,6 +102,40 @@ internal sealed class SelectionRegistry
         return new SelectionResolution(record, objectIds, missing);
     }
 
+    public SelectionReadView Read(string selectionId)
+    {
+        if (!_records.TryGetValue(selectionId, out var record))
+        {
+            throw new InvalidOperationException(
+                $"Selection snapshot '{selectionId}' was not found.");
+        }
+
+        return new SelectionReadView
+        {
+            SelectionRef = record.SelectionId,
+            DocumentId = record.DocumentId,
+            DocumentFingerprint = record.DocumentFingerprint,
+            Label = record.Label,
+            Revision = record.Revision,
+            Handles = record.Handles.ToList(),
+            CreatedAtUtc = record.CreatedAtUtc,
+            UpdatedAtUtc = record.UpdatedAtUtc,
+            Snapshot = record.Snapshot
+        };
+    }
+
+    public void SaveSnapshot(string selectionId, SelectionSnapshot snapshot)
+    {
+        if (!_records.TryGetValue(selectionId, out var record))
+        {
+            throw new InvalidOperationException(
+                $"Selection snapshot '{selectionId}' was not found.");
+        }
+
+        record.Snapshot = snapshot;
+        Save(record);
+    }
+
     public SelectionContextListSnapshot List(
         IReadOnlyList<DocumentSnapshot> documents,
         string? documentId)
@@ -235,6 +269,40 @@ internal sealed class SelectionRecord
 
     [DataMember(Name = "updated_at_utc", Order = 8)]
     public DateTime UpdatedAtUtc { get; set; }
+
+    [DataMember(Name = "snapshot", Order = 9, EmitDefaultValue = false)]
+    public SelectionSnapshot? Snapshot { get; set; }
+}
+
+[DataContract]
+internal sealed class SelectionReadView
+{
+    [DataMember(Name = "selection_ref", Order = 1)]
+    public string SelectionRef { get; set; } = string.Empty;
+
+    [DataMember(Name = "document_id", Order = 2)]
+    public string DocumentId { get; set; } = string.Empty;
+
+    [DataMember(Name = "document_fingerprint", Order = 3, EmitDefaultValue = false)]
+    public string? DocumentFingerprint { get; set; }
+
+    [DataMember(Name = "label", Order = 4, EmitDefaultValue = false)]
+    public string? Label { get; set; }
+
+    [DataMember(Name = "revision", Order = 5)]
+    public int Revision { get; set; }
+
+    [DataMember(Name = "handles", Order = 6)]
+    public List<string> Handles { get; set; } = new List<string>();
+
+    [DataMember(Name = "created_at_utc", Order = 7)]
+    public DateTime CreatedAtUtc { get; set; }
+
+    [DataMember(Name = "updated_at_utc", Order = 8)]
+    public DateTime UpdatedAtUtc { get; set; }
+
+    [DataMember(Name = "snapshot", Order = 9, EmitDefaultValue = false)]
+    public SelectionSnapshot? Snapshot { get; set; }
 }
 
 [DataContract]
@@ -251,7 +319,7 @@ internal sealed class SelectionContextListSnapshot
 [DataContract]
 internal sealed class SelectionContextSummary
 {
-    [DataMember(Name = "selection_id", Order = 1)]
+    [DataMember(Name = "selection_ref", Order = 1)]
     public string SelectionId { get; set; } = string.Empty;
 
     [DataMember(Name = "document_id", Order = 2)]

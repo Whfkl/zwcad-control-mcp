@@ -1,5 +1,16 @@
 # zwcad-control-mcp
 
+## 0.3.2 selection interface
+
+本版本将选择集拆成基础设施：
+
+- `save_selection`：通过 `user_choice` 交互选择并保存 JSON 快照，几何和常用属性始终保存；不再读取易被新命令覆盖的当前预选集。
+- `read_selection`：只读取 JSON 快照，不刷新或重新查询 CAD。
+- `run_Csharp`、`run_lisp`、`capture`：通过 `selection_ref` 使用已保存选择；插件在实际操作时负责解析实体。
+- `capture`：支持 `selection_ref`、`user_choice`、`window`、`crossing`，可分别请求 PDF 和 PNG。
+
+动态 C# 程序集会保留在 ZWCAD 进程的 AppDomain 中。工具描述已提示不要创建后台线程、计时器、长期事件处理器或静态状态；长时间大量执行 C# 后应适时重启 ZWCAD。
+
 `zwcad-control-mcp` 是一个面向本地、受信任工程自动化的 ZWCAD MCP
 原型。它把 MCP 协议进程与 ZWCAD 进程内插件分离，通过当前 Windows
 用户可访问的命名管道通信。
@@ -236,7 +247,6 @@ LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。提供 `
 - `user_choice` / `objects`：标准 ZWCAD 选择流程；
 - `window`：用户指定两个角点，窗口选择；
 - `crossing`：用户指定两个角点，交叉窗口选择；
-- `implied`：只读取预选实体；没有预选时立即返回失败，不会意外打开选择提示。
 
 `include_png` 和 `include_pdf` 默认均为 `false`。多模态模型通常设置
 `include_png: true`；纯文字模型可以保持关闭，只接收结构化实体信息。需要

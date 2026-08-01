@@ -126,8 +126,8 @@ internal sealed class McpServer
             {
                 name = "zwcad-control-mcp",
                 title = "ZWCAD Control MCP",
-                version = "0.3.0",
-                description = "Interactive ZWCAD control through C#, LISP, and multimodal selection inspection."
+                version = "0.3.2",
+                description = "Interactive ZWCAD control through C#, LISP, selection snapshots, and visual capture."
             }
         };
     }
@@ -170,8 +170,8 @@ internal sealed class McpServer
             RequestId = Guid.NewGuid().ToString("N"),
             InstanceId = instance.InstanceId,
             DocumentId = OptionalString(arguments, "document_id"),
-            SelectionId = OptionalString(arguments, "selection_id"),
-            SelectionLabel = OptionalString(arguments, "selection_label")
+            SelectionId = OptionalString(arguments, "selection_ref"),
+            SelectionLabel = OptionalString(arguments, "label")
         };
         var timeout = TimeSpan.FromSeconds(30);
 
@@ -180,7 +180,7 @@ internal sealed class McpServer
             CadResponse? runtime = null;
             var requiresActiveDocument =
                 name is "run_Csharp" or "run_lisp" or
-                "inspect_selection" or "get_selection_context";
+                "save_selection" or "capture";
             if (requiresActiveDocument)
             {
                 runtime = await _pipeClient.SendAsync(
@@ -216,24 +216,16 @@ internal sealed class McpServer
                 case "list_documents":
                     request.Operation = "list_documents";
                     break;
-                case "list_selection_contexts":
-                    request.Operation = "list_selection_contexts";
+                case "save_selection":
+                    request.Operation = "save_selection";
+                    request.SelectionMode = OptionalString(arguments, "selection_mode") ?? "user_choice";
+                    request.Prompt = OptionalString(arguments, "prompt");
+                    request.MaxEntities = Clamp(OptionalInteger(arguments, "max_entities", 500), 1, 5000);
+                    request.InteractionTimeoutMs = ReadTimeoutMilliseconds(arguments, "user_interaction_timeout_ms", 600_000);
+                    timeout = TimeSpan.FromMilliseconds(request.InteractionTimeoutMs + 5_000L);
                     break;
-                case "get_selection_context":
-                    request.Operation = "get_selection_context";
-                    request.IncludePdf =
-                        OptionalBoolean(arguments, "include_pdf", false);
-                    request.IncludePng =
-                        OptionalBoolean(arguments, "include_png", false);
-                    timeout = TimeSpan.FromSeconds(120);
-                    request.IncludeGeometry =
-                        OptionalBoolean(arguments, "include_geometry", true);
-                    request.IncludeProperties =
-                        OptionalBoolean(arguments, "include_properties", true);
-                    request.MaxEntities = Clamp(
-                        OptionalInteger(arguments, "max_entities", 500),
-                        1,
-                        5000);
+                case "read_selection":
+                    request.Operation = "read_selection";
                     break;
                 case "run_Csharp":
                 {
@@ -272,15 +264,15 @@ internal sealed class McpServer
                     request.Code = RequiredString(arguments, "code");
                     timeout = ReadTimeout(arguments, "timeout_ms", 30_000);
                     break;
-                case "inspect_selection":
-                    request.Operation = "inspect_selection";
+                case "capture":
+                    request.Operation = "capture";
                     request.Prompt = OptionalString(arguments, "prompt")
                                      ?? "请选择需要 AI 理解的区域或实体";
                     request.SelectionMode =
-                        OptionalString(arguments, "selection_mode")
-                        ?? "user_choice";
+                        OptionalString(arguments, "source")
+                        ?? "selection_ref";
                     request.IncludePdf =
-                        OptionalBoolean(arguments, "include_pdf", false);
+                        OptionalBoolean(arguments, "include_pdf", true);
                     request.IncludePng =
                         OptionalBoolean(arguments, "include_png", false);
                     request.IncludeGeometry =

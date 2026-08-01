@@ -48,7 +48,7 @@ public sealed class PluginEntry : IExtensionApplication
             "\n[ZWCAD Control MCP] 插件已启动，正在后台监听本地 MCP 请求。" +
             $"\n[ZWCAD Control MCP] 本地数据目录：{dataDirectory}" +
             "\n[ZWCAD Control MCP] captures 和 logs\\plugin.log 可按需清理；" +
-            "清理 selections 会删除保存的 selection_id；" +
+            "清理 selections 会删除保存的 selection_ref；" +
             "instances 仅应在所有 ZWCAD 进程关闭后清理。");
     }
 

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Zwcad.ControlMcp.Contracts;
+using ZwSoft.ZwCAD.ApplicationServices;
 using ZwSoft.ZwCAD.DatabaseServices;
 using ZwSoft.ZwCAD.EditorInput;
 using ZwSoft.ZwCAD.Geometry;
@@ -77,11 +78,18 @@ internal sealed class SelectionInspector
         var resolution = selectionRegistry.Resolve(
             record.SelectionId!,
             documentRecord);
-        return BuildResponse(
+        var response = BuildResponse(
             request,
             documentRecord,
             resolution,
             request.SelectionMode ?? "user_choice");
+        if (!string.IsNullOrWhiteSpace(response.ResultJson))
+        {
+            var snapshot = WireJson.Deserialize<SelectionSnapshot>(response.ResultJson!);
+            selectionRegistry.SaveSnapshot(record.SelectionId!, snapshot);
+        }
+
+        return response;
     }
 
     public CadResponse InspectSaved(
@@ -91,7 +99,7 @@ internal sealed class SelectionInspector
     {
         if (string.IsNullOrWhiteSpace(request.SelectionId))
         {
-            throw new InvalidOperationException("selection_id is required.");
+            throw new InvalidOperationException("selection_ref is required.");
         }
 
         var resolution = selectionRegistry.Resolve(
@@ -102,6 +110,132 @@ internal sealed class SelectionInspector
             documentRecord,
             resolution,
             "saved");
+    }
+
+    public CadResponse Capture(
+        CadRequest request,
+        DocumentRecord documentRecord,
+        SelectionResolution? savedSelection)
+    {
+        SelectionResolution? resolution = savedSelection;
+        var source = (request.SelectionMode ?? "selection_ref").ToLowerInvariant();
+        if (source != "selection_ref")
+        {
+            var acquired = AcquireSelection(documentRecord.Document.Editor, request);
+            if (acquired.Status == PromptStatus.Cancel)
+            {
+                return new CadResponse
+                {
+                    RequestId = request.RequestId,
+                    Status = "cancelled_by_user",
+                    Message = "The ZWCAD selection prompt was cancelled."
+                };
+            }
+
+            if (acquired.Status != PromptStatus.OK || acquired.Selection == null)
+            {
+                return new CadResponse
+                {
+                    RequestId = request.RequestId,
+                    Status = "capture_failed",
+                    Message = $"Capture selection ended with status {acquired.Status}."
+                };
+            }
+
+            var objectIds = acquired.Selection.GetObjectIds();
+            var record = new SelectionRecord
+            {
+                SelectionId = string.Empty,
+                DocumentId = documentRecord.DocumentId,
+                Handles = objectIds.Select(item => item.Handle.ToString()).ToList()
+            };
+            resolution = new SelectionResolution(record, objectIds, Array.Empty<string>());
+        }
+
+        if (resolution == null)
+        {
+            throw new InvalidOperationException(
+                "selection_ref is required when capture source is selection_ref.");
+        }
+
+        var bounds = GetBounds(documentRecord.Document, resolution.ObjectIds);
+        if (!bounds.HasValue)
+        {
+            return new CadResponse
+            {
+                RequestId = request.RequestId,
+                Status = "capture_failed",
+                Message = "No drawable entities were found for capture."
+            };
+        }
+
+        var capture = _pdfPlotter.Plot(
+            documentRecord.Document,
+            bounds.Value,
+            request.RequestId);
+        var snapshot = new SelectionSnapshot
+        {
+            Kind = "capture",
+            SelectionId = resolution.Record.SelectionId ?? string.Empty,
+            DocumentId = documentRecord.DocumentId,
+            EntityCount = resolution.Record.Handles.Count,
+            LiveEntityCount = resolution.ObjectIds.Count,
+            PdfGenerated = true,
+            SelectionMode = source,
+            PdfPath = capture.Path,
+            PdfBytes = capture.Bytes.Length,
+            PdfDevice = capture.Device,
+            PdfMedia = capture.Media,
+            PdfWindowDcs = new[]
+            {
+                capture.Window.MinPoint.X,
+                capture.Window.MinPoint.Y,
+                capture.Window.MaxPoint.X,
+                capture.Window.MaxPoint.Y
+            }
+        };
+
+        return new CadResponse
+        {
+            RequestId = request.RequestId,
+            Status = "completed",
+            Message = $"Captured {resolution.ObjectIds.Count} entity/ies.",
+            ResultJson = WireJson.Serialize(snapshot),
+            FilePath = capture.Path,
+            FileMimeType = "application/pdf",
+            FileName = Path.GetFileName(capture.Path)
+        };
+    }
+
+    private static Extents3d? GetBounds(
+        Document document,
+        IReadOnlyList<ObjectId> objectIds)
+    {
+        Extents3d? bounds = null;
+        using (var transaction = document.Database.TransactionManager.StartTransaction())
+        {
+            foreach (var objectId in objectIds)
+            {
+                var entity = transaction.GetObject(objectId, OpenMode.ForRead, false) as Entity;
+                if (entity == null || !TryGetExtents(entity, out var extents))
+                {
+                    continue;
+                }
+
+                if (bounds.HasValue)
+                {
+                    var current = bounds.Value;
+                    current.AddExtents(extents);
+                    bounds = current;
+                }
+                else
+                {
+                    bounds = extents;
+                }
+            }
+        }
+
+        return bounds;
     }
 
     private CadResponse BuildResponse(
@@ -240,12 +374,6 @@ internal sealed class SelectionInspector
             ? "请选择需要 AI 理解的区域或实体"
             : request.Prompt;
         var mode = (request.SelectionMode ?? "user_choice").ToLowerInvariant();
-
-        if (mode == "implied")
-        {
-            var implied = editor.SelectImplied();
-            return new SelectionAcquireResult(implied.Status, implied.Value);
-        }
 
         if (mode == "window" || mode == "crossing")
         {

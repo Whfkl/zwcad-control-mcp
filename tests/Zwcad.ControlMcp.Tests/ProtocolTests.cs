@@ -32,7 +32,7 @@ public sealed class ProtocolTests
         var request = new CadRequest
         {
             RequestId = "request-1",
-            Operation = "inspect_selection",
+            Operation = "save_selection",
             IncludePng = true,
             IncludeGeometry = true,
             InteractionTimeoutMs = 12345
@@ -53,13 +53,15 @@ public sealed class ProtocolTests
 
         Assert.Contains("\"name\":\"run_Csharp\"", json);
         Assert.Contains("\"name\":\"run_lisp\"", json);
-        Assert.Contains("\"name\":\"inspect_selection\"", json);
+        Assert.Contains("\"name\":\"save_selection\"", json);
+        Assert.Contains("\"name\":\"read_selection\"", json);
+        Assert.Contains("\"name\":\"capture\"", json);
         Assert.Contains("\"name\":\"list_zwcad_instances\"", json);
         Assert.Contains("\"name\":\"list_documents\"", json);
-        Assert.Contains("\"name\":\"list_selection_contexts\"", json);
-        Assert.Contains("\"name\":\"get_selection_context\"", json);
         Assert.Contains("\"include_pdf\"", json);
         Assert.Contains("\"include_png\"", json);
+        Assert.Contains("\"enum\":[\"user_choice\"]", json);
+        Assert.Contains("\"enum\":[\"selection_ref\",\"user_choice\",\"window\",\"crossing\"]", json);
         Assert.DoesNotContain("\"screenshot\"", json);
         Assert.Equal(4, ControlProtocol.Version);
         Assert.Contains("\"inputSchema\":", json);

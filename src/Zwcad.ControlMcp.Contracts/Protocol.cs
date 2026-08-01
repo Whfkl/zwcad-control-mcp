@@ -177,6 +177,7 @@ public sealed class CadRequest
 
     [DataMember(Name = "include_png", Order = 18)]
     public bool IncludePng { get; set; }
+
 }
 
 [DataContract]

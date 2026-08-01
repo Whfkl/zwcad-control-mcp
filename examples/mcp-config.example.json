@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "zwcad-control": {
-      "command": "C:\\Tools\\zwcad-control-mcp-v0.3.0\\zwcad-control-mcp.exe",
+      "command": "C:\\Tools\\zwcad-control-mcp-v0.3.2\\zwcad-control-mcp.exe",
       "args": []
     }
   }
