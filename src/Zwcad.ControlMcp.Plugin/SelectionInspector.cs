@@ -15,6 +15,13 @@ namespace Zwcad.ControlMcp.Plugin;
 
 internal sealed class SelectionInspector
 {
+    private readonly SelectionPdfPlotter _pdfPlotter;
+
+    public SelectionInspector(string dataDirectory)
+    {
+        _pdfPlotter = new SelectionPdfPlotter(dataDirectory);
+    }
+
     public CadResponse Inspect(
         CadRequest request,
         DocumentRecord documentRecord,
@@ -97,7 +104,7 @@ internal sealed class SelectionInspector
             "saved");
     }
 
-    private static CadResponse BuildResponse(
+    private CadResponse BuildResponse(
         CadRequest request,
         DocumentRecord documentRecord,
         SelectionResolution resolution,
@@ -174,7 +181,7 @@ internal sealed class SelectionInspector
         PdfPlotCapture? capture = null;
         if ((request.IncludePdf || request.IncludePng) && aggregateBounds.HasValue)
         {
-            capture = new SelectionPdfPlotter().Plot(
+            capture = _pdfPlotter.Plot(
                 document,
                 aggregateBounds.Value,
                 request.RequestId);

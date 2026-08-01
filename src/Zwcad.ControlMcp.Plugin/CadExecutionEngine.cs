@@ -18,12 +18,14 @@ internal sealed class CadExecutionEngine
 {
     private readonly string _instanceId;
     private readonly DocumentRegistry _documentRegistry = new DocumentRegistry();
-    private readonly SelectionRegistry _selectionRegistry = new SelectionRegistry();
-    private readonly SelectionInspector _selectionInspector = new SelectionInspector();
+    private readonly SelectionRegistry _selectionRegistry;
+    private readonly SelectionInspector _selectionInspector;
 
-    public CadExecutionEngine(string instanceId)
+    public CadExecutionEngine(string instanceId, string dataDirectory)
     {
         _instanceId = instanceId;
+        _selectionRegistry = new SelectionRegistry(dataDirectory);
+        _selectionInspector = new SelectionInspector(dataDirectory);
     }
 
     public CadResponse Execute(CadRequest request)

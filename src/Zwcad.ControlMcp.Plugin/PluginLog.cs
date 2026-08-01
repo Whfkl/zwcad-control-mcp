@@ -7,11 +7,18 @@ namespace Zwcad.ControlMcp.Plugin;
 internal static class PluginLog
 {
     private static readonly object SyncRoot = new object();
-    private static readonly string LogDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ZwcadControlMcp");
+    private static string? _logDirectory;
 
-    public static string LogPath { get; } = Path.Combine(LogDirectory, "plugin.log");
+    public static string? LogPath { get; private set; }
+
+    public static void Initialize(string dataDirectory)
+    {
+        lock (SyncRoot)
+        {
+            _logDirectory = Path.Combine(dataDirectory, "logs");
+            LogPath = Path.Combine(_logDirectory, "plugin.log");
+        }
+    }
 
     public static void Write(string message)
     {
@@ -19,9 +26,15 @@ internal static class PluginLog
         {
             lock (SyncRoot)
             {
-                Directory.CreateDirectory(LogDirectory);
+                if (string.IsNullOrWhiteSpace(_logDirectory) ||
+                    string.IsNullOrWhiteSpace(LogPath))
+                {
+                    return;
+                }
+
+                Directory.CreateDirectory(_logDirectory);
                 File.AppendAllText(
-                    LogPath,
+                    LogPath!,
                     $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}",
                     new UTF8Encoding(false));
             }

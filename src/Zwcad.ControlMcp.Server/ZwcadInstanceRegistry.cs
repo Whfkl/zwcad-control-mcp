@@ -7,9 +7,16 @@ namespace Zwcad.ControlMcp.Server;
 
 internal sealed class ZwcadInstanceRegistry
 {
+    private readonly string _dataDirectory;
+
+    public ZwcadInstanceRegistry(string dataDirectory)
+    {
+        _dataDirectory = dataDirectory;
+    }
+
     public IReadOnlyList<InstanceRegistration> ListLive()
     {
-        var directory = ControlProtocol.GetInstanceRegistryDirectory();
+        var directory = ControlProtocol.GetInstanceRegistryDirectory(_dataDirectory);
         if (!Directory.Exists(directory))
         {
             return Array.Empty<InstanceRegistration>();

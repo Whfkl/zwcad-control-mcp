@@ -10,14 +10,14 @@ internal sealed class InstanceRegistrationHost : IDisposable
 {
     private readonly string _registrationPath;
 
-    public InstanceRegistrationHost()
+    public InstanceRegistrationHost(string dataDirectory)
     {
         var process = Process.GetCurrentProcess();
         var startTicks = process.StartTime.ToUniversalTime().Ticks;
         InstanceId = $"zwcad_{process.Id}_{startTicks}";
         PipeName = ControlProtocol.GetPipeName(process.Id);
 
-        var directory = ControlProtocol.GetInstanceRegistryDirectory();
+        var directory = ControlProtocol.GetInstanceRegistryDirectory(dataDirectory);
         Directory.CreateDirectory(directory);
         _registrationPath = Path.Combine(directory, InstanceId + ".json");
         var registration = new InstanceRegistration

@@ -12,6 +12,12 @@ namespace Zwcad.ControlMcp.Plugin;
 internal sealed class SelectionPdfPlotter
 {
     private const double MarginRatio = 0.05;
+    private readonly string _captureDirectory;
+
+    public SelectionPdfPlotter(string dataDirectory)
+    {
+        _captureDirectory = Path.Combine(dataDirectory, "captures");
+    }
 
     public PdfPlotCapture Plot(
         Document document,
@@ -24,13 +30,9 @@ internal sealed class SelectionPdfPlotter
                 "ZWCAD is already processing another plot.");
         }
 
-        var outputDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ZwcadControlMcp",
-            "captures");
-        Directory.CreateDirectory(outputDirectory);
+        Directory.CreateDirectory(_captureDirectory);
         var outputPath = Path.Combine(
-            outputDirectory,
+            _captureDirectory,
             requestId + "-selection.pdf");
 
         var window = CreatePlotWindow(document, selectionBounds);

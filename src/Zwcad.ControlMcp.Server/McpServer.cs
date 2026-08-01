@@ -18,13 +18,14 @@ internal sealed class McpServer
     private readonly TextWriter _output;
     private readonly CadPipeClient _pipeClient = new();
     private readonly RoslynCompiler _compiler = new();
-    private readonly ZwcadInstanceRegistry _instanceRegistry = new();
+    private readonly ZwcadInstanceRegistry _instanceRegistry;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
-    public McpServer(TextReader input, TextWriter output)
+    public McpServer(TextReader input, TextWriter output, string dataDirectory)
     {
         _input = input;
         _output = output;
+        _instanceRegistry = new ZwcadInstanceRegistry(dataDirectory);
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -32,7 +33,7 @@ internal sealed class McpServer
         var pending = new List<Task>();
         while (!cancellationToken.IsCancellationRequested)
         {
-            var line = await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            var line = await _input.ReadLineAsync().ConfigureAwait(false);
             if (line == null)
             {
                 break;
@@ -125,7 +126,7 @@ internal sealed class McpServer
             {
                 name = "zwcad-control-mcp",
                 title = "ZWCAD Control MCP",
-                version = "0.2.4",
+                version = "0.3.0",
                 description = "Interactive ZWCAD control through C#, LISP, and multimodal selection inspection."
             }
         };
@@ -229,7 +230,7 @@ internal sealed class McpServer
                         OptionalBoolean(arguments, "include_geometry", true);
                     request.IncludeProperties =
                         OptionalBoolean(arguments, "include_properties", true);
-                    request.MaxEntities = Math.Clamp(
+                    request.MaxEntities = Clamp(
                         OptionalInteger(arguments, "max_entities", 500),
                         1,
                         5000);
@@ -286,7 +287,7 @@ internal sealed class McpServer
                         OptionalBoolean(arguments, "include_geometry", true);
                     request.IncludeProperties =
                         OptionalBoolean(arguments, "include_properties", true);
-                    request.MaxEntities = Math.Clamp(
+                    request.MaxEntities = Clamp(
                         OptionalInteger(arguments, "max_entities", 500),
                         1,
                         5000);
@@ -322,7 +323,7 @@ internal sealed class McpServer
                 {
                     try
                     {
-                        image = SelectionImageRenderer.Render(response.FilePath);
+                        image = SelectionImageRenderer.Render(response.FilePath!);
                     }
                     catch (Exception exception)
                     {
@@ -425,7 +426,7 @@ internal sealed class McpServer
         JsonElement structured;
         if (!string.IsNullOrWhiteSpace(response.ResultJson))
         {
-            var node = JsonNode.Parse(response.ResultJson);
+            var node = JsonNode.Parse(response.ResultJson!);
             if (node is JsonObject resultObject)
             {
                 if (image != null)
@@ -556,7 +557,7 @@ internal sealed class McpServer
         var value = OptionalString(arguments, property);
         return string.IsNullOrWhiteSpace(value)
             ? throw new McpException(-32602, $"'{property}' is required.")
-            : value;
+            : value!;
     }
 
     private static string? OptionalString(JsonElement arguments, string property) =>
@@ -599,10 +600,13 @@ internal sealed class McpServer
         JsonElement arguments,
         string property,
         int defaultMilliseconds) =>
-        Math.Clamp(
+        Clamp(
             OptionalInteger(arguments, property, defaultMilliseconds),
             1_000,
             900_000);
+
+    private static int Clamp(int value, int minimum, int maximum) =>
+        value < minimum ? minimum : value > maximum ? maximum : value;
 }
 
 internal sealed class McpException : Exception

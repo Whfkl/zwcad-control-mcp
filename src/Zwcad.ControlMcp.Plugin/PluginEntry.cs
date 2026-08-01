@@ -28,23 +28,26 @@ public sealed class PluginEntry : IExtensionApplication
     {
         AppDomain.CurrentDomain.AssemblyResolve += ResolveLoadedAssembly;
         _current = this;
-        _instanceRegistration = new InstanceRegistrationHost();
-        _executionEngine = new CadExecutionEngine(_instanceRegistration.InstanceId);
+        var pluginDirectory = Path.GetDirectoryName(
+            typeof(PluginEntry).Assembly.Location)
+            ?? AppDomain.CurrentDomain.BaseDirectory;
+        var dataDirectory = ControlStorage.GetDataDirectory(pluginDirectory);
+        ControlStorage.EnsureDirectories(dataDirectory);
+        PluginLog.Initialize(dataDirectory);
+        _instanceRegistration = new InstanceRegistrationHost(dataDirectory);
+        _executionEngine = new CadExecutionEngine(
+            _instanceRegistration.InstanceId,
+            dataDirectory);
         CadApplication.Idle += OnCadIdle;
         _pipeHost = new PipeHost(_instanceRegistration.PipeName, Enqueue);
         _pipeHost.Start();
         PluginLog.Write("Plugin initialized; named-pipe listener is starting.");
 
         var editor = CadApplication.DocumentManager.MdiActiveDocument?.Editor;
-        var dataDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ZwcadControlMcp");
-        var captureDirectory = Path.Combine(dataDirectory, "captures");
-        Directory.CreateDirectory(captureDirectory);
         editor?.WriteMessage(
             "\n[ZWCAD Control MCP] 插件已启动，正在后台监听本地 MCP 请求。" +
             $"\n[ZWCAD Control MCP] 本地数据目录：{dataDirectory}" +
-            "\n[ZWCAD Control MCP] captures 和 plugin.log 可按需清理；" +
+            "\n[ZWCAD Control MCP] captures 和 logs\\plugin.log 可按需清理；" +
             "清理 selections 会删除保存的 selection_id；" +
             "instances 仅应在所有 ZWCAD 进程关闭后清理。");
     }

@@ -2,7 +2,8 @@
 
 ## 目标
 
-0.2.4 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文：
+0.3.0 将“当前 ZWCAD/当前图纸/刚刚选中的对象”全部改为显式上下文，并将
+MCP Server 迁移到 .NET Framework 4.8：
 
 ```text
 instance_id → document_id → selection_id
@@ -17,7 +18,7 @@ instance_id → document_id → selection_id
 MCP Client
     │ stdio / JSON-RPC
     ▼
-Zwcad.ControlMcp.Server (.NET 8, Windows)
+Zwcad.ControlMcp.Server (.NET Framework 4.8, Windows)
     ├─ MCP tool router
     ├─ ZWCAD instance discovery
     ├─ Roslyn compiler
@@ -172,10 +173,13 @@ ZWCAD 原生 `zcedEvaluateLisp` 执行并把 `ResultBuffer` 转为结构化返�
 `entity_counts_by_type` 与 `entity_counts_by_layer`。逐实体明细仍由
 `max_entities` 限制，默认 500。
 
-本地运行数据统一位于 `%LOCALAPPDATA%\ZwcadControlMcp`：
+运行数据默认位于 Server 所在目录的 `data` 子目录。Server 和插件会从程序目录、
+插件目录的父目录查找 `zwcad-control-mcp.json`，也可使用
+`ZWCAD_CONTROL_DATA_DIR` 环境变量指定绝对路径。所有文件路径使用 Windows
+Unicode API，支持中文目录：
 
 - `captures` 保存可重新生成的 PDF/PNG，可按需清理；
-- `plugin.log` 是诊断日志，可按需清理并在下一次写入时自动重建；
+- `logs\plugin.log` 是诊断日志，可按需清理并在下一次写入时自动重建；
 - `selections` 保存持久选择上下文，可以清理，但已有 `selection_id` 会失效；
 - `instances` 保存运行实例登记。正常退出时插件会删除自己的登记；残留文件可在
   所有 ZWCAD 进程关闭后清理，不能在插件仍运行时删除其活动登记。

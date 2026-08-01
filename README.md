@@ -4,7 +4,7 @@
 原型。它把 MCP 协议进程与 ZWCAD 进程内插件分离，通过当前 Windows
 用户可访问的命名管道通信。
 
-0.2.4 提供七个工具：
+0.3.0 提供七个工具：
 
 - `list_zwcad_instances`：发现所有已加载插件的 ZWCAD 进程。
 - `list_documents`：列出某实例内打开的 DWG 和活动文档。
@@ -23,7 +23,7 @@
 - Windows
 - ZWCAD 2024、2025、2026
 - ZWCAD 插件：.NET Framework 4.8
-- MCP Server：.NET 8
+- MCP Server：.NET Framework 4.8
 - 构建 SDK：.NET SDK 10.0.302
 
 插件统一以 ZWCAD 2024 SDK 作为最低 API 基线，发布一个 DLL 供
@@ -36,12 +36,12 @@ ZWCAD 2023 不在当前兼容承诺内。
 
 1. 从
    [GitHub Releases](https://github.com/Whfkl/zwcad-control-mcp/releases)
-   下载 `zwcad-control-mcp-v0.2.4-win-x64.zip`。
-2. 安装 [.NET 8 Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0)。
+   下载 `zwcad-control-mcp-v0.3.0-win-x64.zip`。
+2. 确认 Windows 已启用 .NET Framework 4.8；Server 不再依赖 .NET 8。
 3. 把压缩包完整解压到长期固定目录，例如：
 
    ```text
-   C:\Tools\zwcad-control-mcp-v0.2.4
+   C:\Tools\zwcad-control-mcp-v0.3.0
    ```
 
    不要直接在压缩包内运行，也不要只复制 EXE、主 DLL 或插件 DLL；Server、
@@ -49,7 +49,7 @@ ZWCAD 2023 不在当前兼容承诺内。
 4. 启动 ZWCAD，打开图纸并执行 `NETLOAD`，选择：
 
    ```text
-   C:\Tools\zwcad-control-mcp-v0.2.4\plugin\Zwcad.ControlMcp.Plugin.dll
+   C:\Tools\zwcad-control-mcp-v0.3.0\plugin\Zwcad.ControlMcp.Plugin.dll
    ```
 
 5. 按下文“配置 MCP 客户端”设置发布版 EXE 的绝对路径，然后重启 MCP 客户端。
@@ -77,8 +77,8 @@ pwsh.exe -NoProfile -File .\scripts\build.ps1 `
 构建成功后主要文件位于：
 
 ```text
-artifacts/server-0.2.4/zwcad-control-mcp.dll
-artifacts/server-0.2.4/plugin/Zwcad.ControlMcp.Plugin.dll
+artifacts/server-0.3.0/zwcad-control-mcp.exe
+artifacts/server-0.3.0/plugin/Zwcad.ControlMcp.Plugin.dll
 ```
 
 ## 在 ZWCAD 中加载
@@ -87,7 +87,7 @@ artifacts/server-0.2.4/plugin/Zwcad.ControlMcp.Plugin.dll
 2. 执行 `NETLOAD`。
 3. Release 用户选择解压目录下的
    `plugin\Zwcad.ControlMcp.Plugin.dll`；源码构建用户选择
-   `artifacts\server-0.2.4\plugin\Zwcad.ControlMcp.Plugin.dll`。
+   `artifacts\server-0.3.0\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 命令行应显示插件已启动、本地数据目录及清理边界。
 5. 执行 `ZWMCPSTATUS` 可查看监听状态和排队数量。
 
@@ -96,10 +96,34 @@ artifacts/server-0.2.4/plugin/Zwcad.ControlMcp.Plugin.dll
 
 ## 本地数据与清理
 
-运行数据统一位于 `%LOCALAPPDATA%\ZwcadControlMcp`：
+运行数据默认位于 Server 所在目录的 `data` 子目录，也可以通过同目录或
+`plugin` 父目录的 `zwcad-control-mcp.json` 中的 `data_directory` 配置：
+
+```text
+zwcad-control-mcp-v0.3.0\
+├─ zwcad-control-mcp.exe
+├─ zwcad-control-mcp.json
+├─ plugin\Zwcad.ControlMcp.Plugin.dll
+└─ data\
+   ├─ captures\
+   ├─ instances\
+   ├─ logs\
+   └─ selections\
+```
+
+也可以使用 `ZWCAD_CONTROL_DATA_DIR` 环境变量指定绝对路径。路径支持中文，
+相对路径以配置文件所在目录为基准：
+
+```json
+{
+  "data_directory": "data"
+}
+```
+
+数据目录包含：
 
 - `captures`：选择集的 PDF/PNG，可重新生成，随时可按需清理；
-- `plugin.log`：插件诊断日志，可按需清理，下一次写日志时会自动重建；
+- `logs\plugin.log`：插件诊断日志，可按需清理，下一次写日志时会自动重建；
 - `selections`：持久选择上下文。可以清理，但清理后已有 `selection_id`
   永久失效，后续需要重新选择；
 - `instances`：正在运行或异常退出后残留的实例登记。正常退出会自动删除活动
@@ -117,31 +141,15 @@ Release 用户推荐直接运行解压目录中的 EXE：
 {
   "mcpServers": {
     "zwcad-control": {
-      "command": "C:\\Tools\\zwcad-control-mcp-v0.2.4\\zwcad-control-mcp.exe",
+      "command": "C:\\Tools\\zwcad-control-mcp-v0.3.0\\zwcad-control-mcp.exe",
       "args": []
     }
   }
 }
 ```
 
-当前发布是依赖框架的 Windows x64 应用，因此仍需安装 .NET 8 Runtime。
-如果需要显式使用 `dotnet`，也可以配置：
-
-```json
-{
-  "mcpServers": {
-    "zwcad-control": {
-      "command": "dotnet",
-      "args": [
-        "C:\\Tools\\zwcad-control-mcp-v0.2.4\\zwcad-control-mcp.dll"
-      ]
-    }
-  }
-}
-```
-
-上面的路径是 Release 解压目录；只有从源码构建时才应使用
-`artifacts\server-0.2.4` 路径。
+发布版直接运行 EXE，不需要 `dotnet` 命令。上面的路径是 Release 解压目录；
+只有从源码构建时才应使用 `artifacts\server-0.3.0` 路径。
 
 MCP Server 使用 stdio。标准输出只写 JSON-RPC 消息。
 
@@ -277,7 +285,7 @@ ZWCAD 的 PC5 打印设备按当前图层、线型、线宽、打印样式、文
 
 ## 当前限制
 
-- 0.2.4 仍需在 ZWCAD 2026 完成多实例、多文档和 PNG/PDF 的
+- 0.3.0 仍需在 ZWCAD 2026 完成多实例、多文档和 PNG/PDF 的
   GUI 冒烟测试。
 - C# 超时只能停止 MCP 等待，不能安全中止已经进入 CAD 的代码。
 - 每份不同的 C# 源码会生成一个新程序集；长时间大量运行会增加内存占用。

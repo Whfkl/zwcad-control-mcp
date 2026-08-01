@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
 
 namespace Zwcad.ControlMcp.Contracts;
 
@@ -13,11 +16,109 @@ public static class ControlProtocol
     public static string GetPipeName(int processId) =>
         $"{PipeNamePrefix}-{processId}";
 
-    public static string GetInstanceRegistryDirectory() =>
-        System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ZwcadControlMcp",
-            "instances");
+    public static string GetInstanceRegistryDirectory(string dataDirectory) =>
+        Path.Combine(dataDirectory, "instances");
+}
+
+public static class ControlStorage
+{
+    public const string ConfigurationFileName = "zwcad-control-mcp.json";
+    public const string DataDirectoryEnvironmentVariable = "ZWCAD_CONTROL_DATA_DIR";
+
+    public static string GetDataDirectory(string applicationDirectory)
+    {
+        var normalizedApplicationDirectory = Path.GetFullPath(applicationDirectory);
+        var configured = Environment.GetEnvironmentVariable(DataDirectoryEnvironmentVariable);
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return ResolvePath(normalizedApplicationDirectory, configured);
+        }
+
+        var configurationPath = FindConfigurationPath(normalizedApplicationDirectory);
+        var configuration = configurationPath == null
+            ? null
+            : ReadConfiguration(configurationPath);
+        var configurationDirectory = configurationPath == null
+            ? GetDefaultDataBaseDirectory(normalizedApplicationDirectory)
+            : Path.GetDirectoryName(configurationPath)!;
+        return ResolvePath(
+            configurationDirectory,
+            string.IsNullOrWhiteSpace(configuration?.DataDirectory)
+                ? "data"
+                : configuration!.DataDirectory!);
+    }
+
+    public static void EnsureDirectories(string dataDirectory)
+    {
+        Directory.CreateDirectory(dataDirectory);
+        Directory.CreateDirectory(Path.Combine(dataDirectory, "captures"));
+        Directory.CreateDirectory(Path.Combine(dataDirectory, "instances"));
+        Directory.CreateDirectory(Path.Combine(dataDirectory, "selections"));
+        Directory.CreateDirectory(Path.Combine(dataDirectory, "logs"));
+    }
+
+    private static string ResolvePath(string applicationDirectory, string configured)
+    {
+        var path = Path.IsPathRooted(configured)
+            ? configured
+            : Path.Combine(applicationDirectory, configured);
+        return Path.GetFullPath(path);
+    }
+
+    private static string? FindConfigurationPath(string applicationDirectory)
+    {
+        var current = new DirectoryInfo(applicationDirectory);
+        for (var depth = 0; depth < 2 && current != null; depth++)
+        {
+            var candidate = Path.Combine(current.FullName, ConfigurationFileName);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            current = current.Parent;
+        }
+
+        return null;
+    }
+
+    private static string GetDefaultDataBaseDirectory(string applicationDirectory)
+    {
+        var directory = new DirectoryInfo(applicationDirectory);
+        return string.Equals(directory.Name, "plugin", StringComparison.OrdinalIgnoreCase) &&
+               directory.Parent != null
+            ? directory.Parent.FullName
+            : applicationDirectory;
+    }
+
+    private static ControlConfiguration? ReadConfiguration(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            using (var stream = File.OpenRead(path))
+            {
+                return new DataContractJsonSerializer(typeof(ControlConfiguration))
+                    .ReadObject(stream) as ControlConfiguration;
+            }
+        }
+        catch
+        {
+            // Invalid optional configuration falls back to the colocated data directory.
+            return null;
+        }
+    }
+}
+
+[DataContract]
+public sealed class ControlConfiguration
+{
+    [DataMember(Name = "data_directory", Order = 1)]
+    public string? DataDirectory { get; set; }
 }
 
 [DataContract]

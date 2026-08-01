@@ -1,4 +1,5 @@
 using System.Text;
+using Zwcad.ControlMcp.Contracts;
 using Zwcad.ControlMcp.Server;
 
 Console.InputEncoding = new UTF8Encoding(false);
@@ -11,5 +12,7 @@ Console.CancelKeyPress += (_, eventArgs) =>
     shutdown.Cancel();
 };
 
-var server = new McpServer(Console.In, Console.Out);
+var dataDirectory = ControlStorage.GetDataDirectory(AppDomain.CurrentDomain.BaseDirectory);
+ControlStorage.EnsureDirectories(dataDirectory);
+var server = new McpServer(Console.In, Console.Out, dataDirectory);
 await server.RunAsync(shutdown.Token);

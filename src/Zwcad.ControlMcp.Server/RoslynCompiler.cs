@@ -186,9 +186,19 @@ internal sealed class RoslynCompiler
     }
 }
 
-internal sealed record CompilationOutput(
-    byte[]? Assembly,
-    IReadOnlyList<CompilationDiagnostic> Diagnostics)
+internal sealed class CompilationOutput
 {
+    public CompilationOutput(
+        byte[]? assembly,
+        IReadOnlyList<CompilationDiagnostic> diagnostics)
+    {
+        Assembly = assembly;
+        Diagnostics = diagnostics;
+    }
+
+    public byte[]? Assembly { get; }
+
+    public IReadOnlyList<CompilationDiagnostic> Diagnostics { get; }
+
     public bool Success => Assembly != null;
 }

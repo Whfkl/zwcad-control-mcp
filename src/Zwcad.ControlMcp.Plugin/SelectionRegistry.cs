@@ -14,12 +14,9 @@ internal sealed class SelectionRegistry
         new Dictionary<string, SelectionRecord>(StringComparer.OrdinalIgnoreCase);
     private readonly string _directory;
 
-    public SelectionRegistry()
+    public SelectionRegistry(string dataDirectory)
     {
-        _directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ZwcadControlMcp",
-            "selections");
+        _directory = Path.Combine(dataDirectory, "selections");
         Directory.CreateDirectory(_directory);
         Load();
     }

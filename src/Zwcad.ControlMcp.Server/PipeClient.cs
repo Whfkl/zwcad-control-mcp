@@ -16,11 +16,11 @@ internal sealed class CadPipeClient
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);
 
-        await using var pipe = new NamedPipeClientStream(
+        using var pipe = new NamedPipeClientStream(
             ".",
             pipeName,
             PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            PipeOptions.Asynchronous);
         await pipe.ConnectAsync(timeoutSource.Token).ConfigureAwait(false);
 
         await WriteAsync(pipe, request, timeoutSource.Token).ConfigureAwait(false);
@@ -40,8 +40,10 @@ internal sealed class CadPipeClient
 
         var header = new byte[sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(header, payload.Length);
-        await stream.WriteAsync(header, cancellationToken).ConfigureAwait(false);
-        await stream.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        await stream.WriteAsync(header, 0, header.Length, cancellationToken)
+            .ConfigureAwait(false);
+        await stream.WriteAsync(payload, 0, payload.Length, cancellationToken)
+            .ConfigureAwait(false);
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -73,7 +75,9 @@ internal sealed class CadPipeClient
         while (offset < length)
         {
             var read = await stream.ReadAsync(
-                    buffer.AsMemory(offset, length - offset),
+                    buffer,
+                    offset,
+                    length - offset,
                     cancellationToken)
                 .ConfigureAwait(false);
             if (read == 0)
