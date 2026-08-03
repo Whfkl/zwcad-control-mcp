@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Concurrent;
-using System.IO;
 using System.Linq;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using Zwcad.ControlMcp.Contracts;
+using ZwSoft.ZwCAD.ApplicationServices;
+using ZwSoft.ZwCAD.EditorInput;
 using ZwSoft.ZwCAD.Runtime;
 using CadApplication = ZwSoft.ZwCAD.ApplicationServices.Application;
 
@@ -18,6 +20,8 @@ public sealed class PluginEntry : IExtensionApplication
     private static PluginEntry? _current;
     private readonly ConcurrentQueue<CadWorkItem> _queue =
         new ConcurrentQueue<CadWorkItem>();
+    private readonly ConcurrentDictionary<Document, string[]> _lastPreselection =
+        new ConcurrentDictionary<Document, string[]>();
     private CadExecutionEngine? _executionEngine;
     private InstanceRegistrationHost? _instanceRegistration;
     private PipeHost? _pipeHost;
@@ -39,6 +43,11 @@ public sealed class PluginEntry : IExtensionApplication
             _instanceRegistration.InstanceId,
             dataDirectory);
         CadApplication.Idle += OnCadIdle;
+        var activeDocument = CadApplication.DocumentManager.MdiActiveDocument;
+        if (activeDocument != null)
+        {
+            activeDocument.ImpliedSelectionChanged += OnImpliedSelectionChanged;
+        }
         _pipeHost = new PipeHost(_instanceRegistration.PipeName, Enqueue);
         _pipeHost.Start();
         PluginLog.Write("Plugin initialized; named-pipe listener is starting.");
@@ -57,6 +66,11 @@ public sealed class PluginEntry : IExtensionApplication
         _terminated = true;
         AppDomain.CurrentDomain.AssemblyResolve -= ResolveLoadedAssembly;
         CadApplication.Idle -= OnCadIdle;
+        var activeDocument = CadApplication.DocumentManager.MdiActiveDocument;
+        if (activeDocument != null)
+        {
+            activeDocument.ImpliedSelectionChanged -= OnImpliedSelectionChanged;
+        }
         _pipeHost?.Dispose();
         _pipeHost = null;
         _instanceRegistration?.Dispose();
@@ -104,9 +118,7 @@ public sealed class PluginEntry : IExtensionApplication
             $"\n[ZWCAD Control MCP] 监听状态：{(current == null || current._terminated ? "已停止" : "运行中")}，等待请求：{current?._queue.Count ?? 0}。");
     }
 
-    [CommandMethod(
-        "ZWMCPDISPATCH",
-        CommandFlags.NoHistory | CommandFlags.UsePickSet)]
+    [CommandMethod("ZWMCPDISPATCH", CommandFlags.NoHistory)]
     public static void DispatchQueuedRequest()
     {
         _current?.ExecuteNextInCommandContext();
@@ -128,6 +140,41 @@ public sealed class PluginEntry : IExtensionApplication
         _queue.Enqueue(workItem);
         PluginLog.Write(
             $"Request {workItem.Request.RequestId} enqueued: {workItem.Request.Operation}.");
+    }
+
+    private void OnImpliedSelectionChanged(
+        object sender,
+        EventArgs eventArgs)
+    {
+        if (sender is not Document document)
+        {
+            return;
+        }
+
+        try
+        {
+            var selection = document.Editor.SelectImplied();
+            if (selection.Status == PromptStatus.OK &&
+                selection.Value != null)
+            {
+                var handles = selection.Value
+                    .GetObjectIds()
+                    .Select(item => item.Handle.ToString())
+                    .ToArray();
+                if (handles.Length != 0)
+                {
+                    _lastPreselection[document] = handles;
+                    PluginLog.Write(
+                        $"Cached {handles.Length} preselected entities from " +
+                        "ImpliedSelectionChanged.");
+                }
+            }
+        }
+        catch (System.Exception exception)
+        {
+            PluginLog.Write(
+                "Failed to cache implied selection: " + exception.Message);
+        }
     }
 
     private void OnCadIdle(object sender, EventArgs eventArgs)
@@ -170,6 +217,36 @@ public sealed class PluginEntry : IExtensionApplication
 
         try
         {
+            if (_queue.TryPeek(out var workItem) &&
+                string.Equals(
+                    workItem.Request.Operation,
+                    "save_selection",
+                    StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(
+                    workItem.Request.SelectionMode,
+                    "preselection",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                if (!_lastPreselection.TryGetValue(
+                        document,
+                        out var cachedHandles))
+                {
+                    var implied = document.Editor.SelectImplied();
+                    cachedHandles = implied.Status == PromptStatus.OK &&
+                                    implied.Value != null
+                        ? implied.Value
+                            .GetObjectIds()
+                            .Select(item => item.Handle.ToString())
+                            .ToArray()
+                        : Array.Empty<string>();
+                }
+
+                workItem.CapturedPreselectionHandles = cachedHandles;
+                PluginLog.Write(
+                    $"Captured {workItem.CapturedPreselectionHandles.Count} " +
+                    "preselected entities before dispatch.");
+            }
+
             PluginLog.Write("Queueing ZWMCPDISPATCH in the ZWCAD command stream.");
             document.SendStringToExecute(
                 "ZWMCPDISPATCH\n",
@@ -196,7 +273,9 @@ public sealed class PluginEntry : IExtensionApplication
             $"Executing request {workItem.Request.RequestId}: {workItem.Request.Operation}.");
         try
         {
-            var response = _executionEngine?.Execute(workItem.Request)
+            var response = _executionEngine?.Execute(
+                               workItem.Request,
+                               workItem.CapturedPreselectionHandles)
                            ?? new CadResponse
                            {
                                RequestId = workItem.Request.RequestId,

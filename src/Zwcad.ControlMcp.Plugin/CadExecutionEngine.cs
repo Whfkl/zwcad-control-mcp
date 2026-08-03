@@ -28,7 +28,9 @@ internal sealed class CadExecutionEngine
         _selectionInspector = new SelectionInspector(dataDirectory);
     }
 
-    public CadResponse Execute(CadRequest request)
+    public CadResponse Execute(
+        CadRequest request,
+        IReadOnlyList<string>? capturedPreselectionHandles = null)
     {
         var stopwatch = Stopwatch.StartNew();
         if (!string.IsNullOrWhiteSpace(request.InstanceId) &&
@@ -125,7 +127,8 @@ internal sealed class CadExecutionEngine
                     response = _selectionInspector.Inspect(
                         request,
                         documentRecord,
-                        _selectionRegistry);
+                        _selectionRegistry,
+                        capturedPreselectionHandles);
                     break;
                 case "capture":
                     response = _selectionInspector.Capture(

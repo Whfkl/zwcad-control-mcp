@@ -126,7 +126,7 @@ internal sealed class McpServer
             {
                 name = "zwcad-control-mcp",
                 title = "ZWCAD Control MCP",
-                version = "0.3.2",
+                version = "0.3.5",
                 description = "Interactive ZWCAD control through C#, LISP, selection snapshots, and visual capture."
             }
         };

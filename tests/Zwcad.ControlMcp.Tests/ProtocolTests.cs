@@ -60,7 +60,7 @@ public sealed class ProtocolTests
         Assert.Contains("\"name\":\"list_documents\"", json);
         Assert.Contains("\"include_pdf\"", json);
         Assert.Contains("\"include_png\"", json);
-        Assert.Contains("\"enum\":[\"user_choice\"]", json);
+        Assert.Contains("\"enum\":[\"user_choice\",\"preselection\"]", json);
         Assert.Contains("\"enum\":[\"selection_ref\",\"user_choice\",\"window\",\"crossing\"]", json);
         Assert.DoesNotContain("\"screenshot\"", json);
         Assert.Equal(4, ControlProtocol.Version);

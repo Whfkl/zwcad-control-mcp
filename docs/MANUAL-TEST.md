@@ -5,12 +5,12 @@
 1. 使用 `scripts/build.ps1` 生成 Release 产物。
 2. 启动 ZWCAD 2024，并至少打开一张测试图纸。
 3. 使用 `NETLOAD` 加载
-   `artifacts\server-0.3.0\plugin\Zwcad.ControlMcp.Plugin.dll`。
+   `artifacts\server-0.3.5\plugin\Zwcad.ControlMcp.Plugin.dll`。
 4. 执行 `ZWMCPSTATUS`，确认状态为“运行中”。
 5. NETLOAD 后应显示 Server 目录下的 `data` 本地数据目录，并说明：
    `captures` 和 `logs\plugin.log` 可按需清理；清理 `selections` 会删除保存的
    `selection_id`；`instances` 仅应在所有 ZWCAD 进程关闭后清理。
-6. 将 Codex MCP 配置指向 `artifacts\server-0.3.0\zwcad-control-mcp.exe`，
+6. 将 Codex MCP 配置指向 `artifacts\server-0.3.5\zwcad-control-mcp.exe`，
    然后重启 Codex。
 
 ## 实例与文档路由
@@ -42,6 +42,13 @@
   "user_interaction_timeout_ms": 60000
 }
 ```
+
+### 预选集模式
+
+先在 ZWCAD 中预选实体，再调用 `save_selection`，只将 `selection_mode`
+改为 `preselection`。工具应保存当前预选实体而不再次弹出选择提示，并返回可传给
+`run_Csharp`、`run_lisp` 或 `capture` 的 `selection_ref`。没有预选实体时应返回
+`selection_failed`。
 
 预期：
 

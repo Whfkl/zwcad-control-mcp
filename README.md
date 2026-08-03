@@ -1,10 +1,10 @@
 # zwcad-control-mcp
 
-## 0.3.2 selection interface
+## 0.3.5 selection interface
 
 本版本将选择集拆成基础设施：
 
-- `save_selection`：通过 `user_choice` 交互选择并保存 JSON 快照，几何和常用属性始终保存；不再读取易被新命令覆盖的当前预选集。
+- `save_selection`：通过 `user_choice` 交互选择，或通过 `preselection` 读取用户已在 ZWCAD 中选中的实体，并保存 JSON 快照；几何和常用属性始终保存。
 - `read_selection`：只读取 JSON 快照，不刷新或重新查询 CAD。
 - `run_Csharp`、`run_lisp`、`capture`：通过 `selection_ref` 使用已保存选择；插件在实际操作时负责解析实体。
 - `capture`：支持 `selection_ref`、`user_choice`、`window`、`crossing`，可分别请求 PDF 和 PNG。
@@ -244,7 +244,8 @@ LISP 求值入口执行，并返回 `ResultBuffer` 的结构化快照。提供 `
 
 支持的选择方式：
 
-- `user_choice` / `objects`：标准 ZWCAD 选择流程；
+- `user_choice`：标准 ZWCAD 选择流程；
+- `preselection`：读取调用工具前用户已在 ZWCAD 中预选的实体；
 - `window`：用户指定两个角点，窗口选择；
 - `crossing`：用户指定两个角点，交叉窗口选择；
 
