@@ -26,50 +26,83 @@ internal sealed class SelectionInspector
     public CadResponse Inspect(
         CadRequest request,
         DocumentRecord documentRecord,
-        SelectionRegistry selectionRegistry)
+        SelectionRegistry selectionRegistry,
+        IReadOnlyList<string>? capturedPreselectionHandles = null)
     {
         var document = documentRecord.Document;
         var editor = document.Editor;
-        SelectionAcquireResult selection;
-        using (var timeout = new SelectionPromptTimeout(
-                   request.InteractionTimeoutMs))
+        string[] handles;
+        if (string.Equals(
+                request.SelectionMode,
+                "preselection",
+                StringComparison.OrdinalIgnoreCase) &&
+            capturedPreselectionHandles != null)
         {
-            selection = AcquireSelection(editor, request);
-            if (timeout.IsExpired)
+            handles = capturedPreselectionHandles.ToArray();
+            if (handles.Length == 0)
             {
                 return new CadResponse
                 {
                     RequestId = request.RequestId,
-                    Status = "timeout",
-                    Message = "The ZWCAD selection prompt timed out and was cancelled."
+                    Status = "selection_failed",
+                    Message = "No entities were preselected when the MCP request was dispatched."
                 };
             }
         }
-
-        if (selection.Status == PromptStatus.Cancel)
+        else
         {
-            return new CadResponse
+            SelectionAcquireResult selection;
+            if (string.Equals(
+                    request.SelectionMode,
+                    "preselection",
+                    StringComparison.OrdinalIgnoreCase))
             {
-                RequestId = request.RequestId,
-                Status = "cancelled_by_user",
-                Message = "The user cancelled the ZWCAD selection."
-            };
+                selection = AcquirePreselection(editor);
+            }
+            else
+            {
+                using (var timeout = new SelectionPromptTimeout(
+                           request.InteractionTimeoutMs))
+                {
+                    selection = AcquireSelection(editor, request);
+                    if (timeout.IsExpired)
+                    {
+                        return new CadResponse
+                        {
+                            RequestId = request.RequestId,
+                            Status = "timeout",
+                            Message = "The ZWCAD selection prompt timed out and was cancelled."
+                        };
+                    }
+                }
+            }
+
+            if (selection.Status == PromptStatus.Cancel)
+            {
+                return new CadResponse
+                {
+                    RequestId = request.RequestId,
+                    Status = "cancelled_by_user",
+                    Message = "The user cancelled the ZWCAD selection."
+                };
+            }
+
+            if (selection.Status != PromptStatus.OK || selection.Selection == null)
+            {
+                return new CadResponse
+                {
+                    RequestId = request.RequestId,
+                    Status = "selection_failed",
+                    Message = $"Selection ended with status {selection.Status}."
+                };
+            }
+
+            handles = selection.Selection
+                .GetObjectIds()
+                .Select(item => item.Handle.ToString())
+                .ToArray();
         }
 
-        if (selection.Status != PromptStatus.OK || selection.Selection == null)
-        {
-            return new CadResponse
-            {
-                RequestId = request.RequestId,
-                Status = "selection_failed",
-                Message = $"Selection ended with status {selection.Status}."
-            };
-        }
-
-        var handles = selection.Selection
-            .GetObjectIds()
-            .Select(item => item.Handle.ToString())
-            .ToArray();
         var record = selectionRegistry.CreateOrUpdate(
             documentRecord,
             handles,
@@ -402,6 +435,12 @@ internal sealed class SelectionInspector
             MessageForRemoval = "\n从 AI 检查范围中移除实体："
         };
         var selection = editor.GetSelection(options);
+        return new SelectionAcquireResult(selection.Status, selection.Value);
+    }
+
+    private static SelectionAcquireResult AcquirePreselection(Editor editor)
+    {
+        var selection = editor.SelectImplied();
         return new SelectionAcquireResult(selection.Status, selection.Value);
     }
 

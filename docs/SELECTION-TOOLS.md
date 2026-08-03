@@ -1,12 +1,16 @@
 # Selection tools
 
-## 0.3.2
+## 0.3.5
 
 Selection snapshots are JSON files identified by `selection_ref`.
 
-`save_selection` uses `user_choice`: show a prompt and let the engineer select entities.
-It deliberately does not consume ZWCAD's transient pre-existing selection, because a
-preceding AI command can replace that selection before the tool runs.
+`save_selection` supports two modes:
+
+- `user_choice`: show a prompt and let the engineer select entities;
+- `preselection`: save the entities already selected in ZWCAD without showing a new prompt.
+
+`user_choice` remains the default. `preselection` is intended for the interaction where
+the user selects entities first and then asks the AI to modify them.
 
 Geometry and common entity properties are always captured in the JSON snapshot. `read_selection` only reads that JSON; it does not provide live-state or stale-entity handling in this version.
 

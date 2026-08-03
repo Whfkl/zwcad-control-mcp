@@ -27,7 +27,7 @@ internal static class ToolDefinitions
         {
             name = "save_selection",
             title = "Save a ZWCAD selection snapshot",
-            description = "Ask the engineer to select entities in ZWCAD and save the result as a JSON snapshot. Geometry and common properties are always saved. Do not rely on a pre-existing implied selection because subsequent AI commands can replace it.",
+            description = "Save a ZWCAD selection as a JSON snapshot. With selection_mode=user_choice, ask the engineer to select entities; with selection_mode=preselection, save the entities already selected in ZWCAD. Geometry and common properties are always saved.",
             inputSchema = new
             {
                 type = "object",
@@ -38,13 +38,13 @@ internal static class ToolDefinitions
                     selection_mode = new
                     {
                         type = "string",
-                        @enum = new[] { "user_choice" },
+                        @enum = new[] { "user_choice", "preselection" },
                         @default = "user_choice"
                     },
                     prompt = new
                     {
                         type = "string",
-                        description = "Prompt shown in ZWCAD when selection_mode is user_choice."
+                        description = "Prompt shown in ZWCAD when selection_mode is user_choice. Ignored for preselection."
                     },
                     label = new { type = "string", description = "Optional label for the snapshot." },
                     max_entities = new

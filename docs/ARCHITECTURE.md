@@ -185,13 +185,13 @@ Unicode API，支持中文目录：
   所有 ZWCAD 进程关闭后清理，不能在插件仍运行时删除其活动登记。
 
 插件每次 NETLOAD 后会在命令行提示数据根目录及上述清理边界。
-# 0.3.2 selection infrastructure
+# 0.3.5 selection infrastructure
 
 The selection API is now split into snapshot storage and point-of-use injection:
 
-- `save_selection` explicitly prompts for `user_choice` and writes a JSON snapshot; it does not consume a transient pre-existing selection;
+- `save_selection` supports `user_choice` and `preselection`, writing either an interactive or current preselected set to a JSON snapshot;
 - `read_selection` reads that JSON only;
 - `run_Csharp`, `run_lisp`, and `capture` accept `selection_ref` and resolve it when the operation runs;
 - `capture` can also acquire `user_choice`, `window`, or `crossing` input without saving it.
 
-This release does not add live-selection semantics or stale-entity processing. Selection references are the shared infrastructure; callers do not need to extract Handles and construct CAD code themselves.
+`preselection` reads the current implied selection at tool execution time. Selection references are the shared infrastructure; callers do not need to extract Handles and construct CAD code themselves.
