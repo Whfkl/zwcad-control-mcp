@@ -126,7 +126,7 @@ internal sealed class McpServer
             {
                 name = "zwcad-control-mcp",
                 title = "ZWCAD Control MCP",
-                version = "0.4.0",
+                version = "0.4.1",
                 description = "Interactive ZWCAD control through C#, LISP, selection snapshots, and visual capture."
             }
         };
@@ -328,25 +328,9 @@ internal sealed class McpServer
         SelectionImageCapture? image = null,
         string? imageError = null)
     {
-        var content = new List<object>
-        {
-            new
-            {
-                type = "text",
-                text = response.Message ??
-                       $"ZWCAD operation finished with status {response.Status}."
-            }
-        };
+        var content = new List<object>();
         if (image != null)
         {
-            content.Add(new
-            {
-                type = "text",
-                text =
-                    $"ZWCAD native-plot selection PNG: " +
-                    $"{Path.GetFileName(image.Path)} " +
-                    $"({image.Width}x{image.Height}, {image.Dpi} DPI)"
-            });
             content.Add(new
             {
                 type = "image",
@@ -356,11 +340,6 @@ internal sealed class McpServer
         }
         else if (!string.IsNullOrWhiteSpace(imageError))
         {
-            content.Add(new
-            {
-                type = "text",
-                text = "PNG rendering failed: " + imageError
-            });
         }
 
         JsonElement structured;
@@ -403,10 +382,20 @@ internal sealed class McpServer
                 ServerJson.Options);
         }
 
+        content.Insert(
+            0,
+            new
+            {
+                type = "text",
+                text = ContentText(
+                    response.Message ??
+                    $"ZWCAD operation finished with status {response.Status}.",
+                    structured)
+            });
+
         return new
         {
             content,
-            structuredContent = structured,
             isError = response.Status != "completed"
         };
     }
@@ -484,21 +473,41 @@ internal sealed class McpServer
         return source;
     }
 
-    private static object ToolError(string message, object structuredContent) =>
+    private static object ToolError(string message, object resultPayload) =>
         new
         {
-            content = new[] { new { type = "text", text = message } },
-            structuredContent,
+            content = new[]
+            {
+                new
+                {
+                    type = "text",
+                    text = ContentText(message, resultPayload)
+                }
+            },
             isError = true
         };
 
-    private static object ToolSuccess(string message, object structuredContent) =>
+    private static object ToolSuccess(string message, object resultPayload) =>
         new
         {
-            content = new[] { new { type = "text", text = message } },
-            structuredContent,
+            content = new[]
+            {
+                new
+                {
+                    type = "text",
+                    text = ContentText(message, resultPayload)
+                }
+            },
             isError = false
         };
+
+    private static string ContentText(string message, object resultPayload)
+    {
+        var json = resultPayload is JsonElement element
+            ? JsonSerializer.Serialize(element, ServerJson.Options)
+            : JsonSerializer.Serialize(resultPayload, ServerJson.Options);
+        return message + Environment.NewLine + json;
+    }
 
     private static InstanceRegistration ResolveInstance(
         IReadOnlyList<InstanceRegistration> instances,

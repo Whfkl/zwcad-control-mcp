@@ -185,7 +185,7 @@ Unicode API，支持中文目录：
   所有 ZWCAD 进程关闭后清理，不能在插件仍运行时删除其活动登记。
 
 插件每次 NETLOAD 后会在命令行提示数据根目录及上述清理边界。
-# 0.4.0 tool surface
+# 0.4.1 tool surface
 
 The public MCP surface is intentionally five tools:
 

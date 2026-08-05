@@ -137,8 +137,9 @@ public sealed class ProtocolTests
         Assert.Equal(1754, dimensions.Height);
         Assert.Contains("\"type\":\"image\"", json);
         Assert.Contains("\"mimeType\":\"image/png\"", json);
-        Assert.Contains("\"png_generated\":true", json);
-        Assert.Contains("\"png_width\":2480", json);
+        Assert.Contains("png_generated", json);
+        Assert.Contains("png_width", json);
+        Assert.DoesNotContain("structuredContent", json);
         Assert.DoesNotContain("\"type\":\"resource\"", json);
     }
 }

@@ -1,9 +1,9 @@
 {
   "mcpServers": {
     "zwcad-control": {
-      "command": "C:\\Path\\To\\zwcad-control-mcp\\artifacts\\server-0.4.0\\zwcad-control-mcp.exe",
+      "command": "C:\\Path\\To\\zwcad-control-mcp\\artifacts\\server-0.4.1\\zwcad-control-mcp.exe",
       "args": [],
-      "cwd": "C:\\Path\\To\\zwcad-control-mcp\\artifacts\\server-0.4.0"
+      "cwd": "C:\\Path\\To\\zwcad-control-mcp\\artifacts\\server-0.4.1"
     }
   }
 }
