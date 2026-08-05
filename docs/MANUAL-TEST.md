@@ -1,4 +1,4 @@
-# Manual test checklist for 0.4.0
+# Manual test checklist for 0.4.1
 
 1. Load `Zwcad.ControlMcp.Plugin.dll` with `NETLOAD` in each ZWCAD instance and run `ZWMCPSTATUS`.
 2. Call `get_zwcad_context`. Verify each returned context has exactly `instance_id`, `document_id`, `document_path`, and `cad_version`.

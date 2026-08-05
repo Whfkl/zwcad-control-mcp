@@ -1,6 +1,6 @@
 # zwcad-control-mcp
 
-面向 ZWCAD 的本地 MCP 控制服务，当前版本为 **0.4.0**。服务端通过标准输入输出提供 MCP JSON-RPC 接口，ZWCAD 插件在进程内执行 CAD 操作，二者通过本地命名管道通信。
+面向 ZWCAD 的本地 MCP 控制服务，当前版本为 **0.4.1**。服务端通过标准输入输出提供 MCP JSON-RPC 接口，ZWCAD 插件在进程内执行 CAD 操作，二者通过本地命名管道通信。
 
 ## 当前工具
 
@@ -69,7 +69,7 @@ PNG 以 MCP image content 直接返回，不返回 PDF，也不返回实体明�
 发布目录需要保持完整，至少包含：
 
 ```text
-server-0.4.0/
+server-0.4.1/
 ├─ zwcad-control-mcp.exe
 ├─ zwcad-control-mcp.json
 └─ plugin/
@@ -85,9 +85,9 @@ server-0.4.0/
 enabled = true
 startup_timeout_sec = 60
 tool_timeout_sec = 900
-command = 'C:\\Path\\To\\server-0.4.0\\zwcad-control-mcp.exe'
+command = 'C:\\Path\\To\\server-0.4.1\\zwcad-control-mcp.exe'
 args = []
-cwd = 'C:\\Path\\To\\server-0.4.0'
+cwd = 'C:\\Path\\To\\server-0.4.1'
 
 [mcp_servers.zwcad_control_mcp.env]
 ZWCAD_DIR = 'C:\\Program Files\\ZWSOFT\\ZWCAD 2024'
@@ -110,8 +110,8 @@ pwsh.exe -NoProfile -File .\scripts\build.ps1 `
 构建会执行测试并生成：
 
 ```text
-artifacts/server-0.4.0/zwcad-control-mcp.exe
-artifacts/server-0.4.0/plugin/Zwcad.ControlMcp.Plugin.dll
+artifacts/server-0.4.1/zwcad-control-mcp.exe
+artifacts/server-0.4.1/plugin/Zwcad.ControlMcp.Plugin.dll
 ```
 
 仅运行测试：
