@@ -185,13 +185,13 @@ Unicode API，支持中文目录：
   所有 ZWCAD 进程关闭后清理，不能在插件仍运行时删除其活动登记。
 
 插件每次 NETLOAD 后会在命令行提示数据根目录及上述清理边界。
-# 0.3.5 selection infrastructure
+# 0.4.0 tool surface
 
-The selection API is now split into snapshot storage and point-of-use injection:
+The public MCP surface is intentionally five tools:
 
-- `save_selection` supports `user_choice` and `preselection`, writing either an interactive or current preselected set to a JSON snapshot;
-- `read_selection` reads that JSON only;
-- `run_Csharp`, `run_lisp`, and `capture` accept `selection_ref` and resolve it when the operation runs;
-- `capture` can also acquire `user_choice`, `window`, or `crossing` input without saving it.
+- `get_zwcad_context` combines instance discovery and document listing;
+- `select_entities` creates a persistent selection identified by opaque `selection_id`;
+- `run_csharp` and `run_lisp` execute code in an explicitly identified active document;
+- `capture` returns an in-memory PNG from a saved selection or a user-defined window.
 
-`preselection` reads the current implied selection at tool execution time. Selection references are the shared infrastructure; callers do not need to extract Handles and construct CAD code themselves.
+Every operation after context discovery carries both `instance_id` and `document_id`, so an agent cannot silently act on a different open drawing. The selection JSON is persisted for agent-side reading; the MCP response includes entity details only when the selection has at most 500 entities, otherwise it returns `truncated=true`.

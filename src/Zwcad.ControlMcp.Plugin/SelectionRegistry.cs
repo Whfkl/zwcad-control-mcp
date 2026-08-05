@@ -136,6 +136,9 @@ internal sealed class SelectionRegistry
         Save(record);
     }
 
+    public string GetSnapshotPath(string selectionId) =>
+        Path.Combine(_directory, selectionId + ".json");
+
     public SelectionContextListSnapshot List(
         IReadOnlyList<DocumentSnapshot> documents,
         string? documentId)
@@ -191,7 +194,7 @@ internal sealed class SelectionRegistry
 
     private void Save(SelectionRecord record)
     {
-        var path = Path.Combine(_directory, record.SelectionId + ".json");
+        var path = GetSnapshotPath(record.SelectionId);
         File.WriteAllText(path, WireJson.Serialize(record));
     }
 
@@ -277,7 +280,7 @@ internal sealed class SelectionRecord
 [DataContract]
 internal sealed class SelectionReadView
 {
-    [DataMember(Name = "selection_ref", Order = 1)]
+    [DataMember(Name = "selection_id", Order = 1)]
     public string SelectionRef { get; set; } = string.Empty;
 
     [DataMember(Name = "document_id", Order = 2)]
@@ -319,7 +322,7 @@ internal sealed class SelectionContextListSnapshot
 [DataContract]
 internal sealed class SelectionContextSummary
 {
-    [DataMember(Name = "selection_ref", Order = 1)]
+    [DataMember(Name = "selection_id", Order = 1)]
     public string SelectionId { get; set; } = string.Empty;
 
     [DataMember(Name = "document_id", Order = 2)]
