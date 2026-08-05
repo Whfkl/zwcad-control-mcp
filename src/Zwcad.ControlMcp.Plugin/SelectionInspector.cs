@@ -115,7 +115,8 @@ internal sealed class SelectionInspector
             request,
             documentRecord,
             resolution,
-            request.SelectionMode ?? "user_choice");
+            request.SelectionMode ?? "user_choice",
+            selectionRegistry);
         if (!string.IsNullOrWhiteSpace(response.ResultJson))
         {
             var snapshot = WireJson.Deserialize<SelectionSnapshot>(response.ResultJson!);
@@ -132,7 +133,7 @@ internal sealed class SelectionInspector
     {
         if (string.IsNullOrWhiteSpace(request.SelectionId))
         {
-            throw new InvalidOperationException("selection_ref is required.");
+            throw new InvalidOperationException("selection_id is required.");
         }
 
         var resolution = selectionRegistry.Resolve(
@@ -142,7 +143,8 @@ internal sealed class SelectionInspector
             request,
             documentRecord,
             resolution,
-            "saved");
+            "saved",
+            selectionRegistry);
     }
 
     public CadResponse Capture(
@@ -151,8 +153,8 @@ internal sealed class SelectionInspector
         SelectionResolution? savedSelection)
     {
         SelectionResolution? resolution = savedSelection;
-        var source = (request.SelectionMode ?? "selection_ref").ToLowerInvariant();
-        if (source != "selection_ref")
+        var source = (request.SelectionMode ?? "selection_id").ToLowerInvariant();
+        if (source != "selection_id")
         {
             var acquired = AcquireSelection(documentRecord.Document.Editor, request);
             if (acquired.Status == PromptStatus.Cancel)
@@ -188,7 +190,7 @@ internal sealed class SelectionInspector
         if (resolution == null)
         {
             throw new InvalidOperationException(
-                "selection_ref is required when capture source is selection_ref.");
+                "selection_id is required when capture source is selection_id.");
         }
 
         var bounds = GetBounds(documentRecord.Document, resolution.ObjectIds);
@@ -206,26 +208,11 @@ internal sealed class SelectionInspector
             documentRecord.Document,
             bounds.Value,
             request.RequestId);
-        var snapshot = new SelectionSnapshot
+        var snapshot = new CaptureSnapshot
         {
-            Kind = "capture",
-            SelectionId = resolution.Record.SelectionId ?? string.Empty,
+            SelectionId = resolution.Record.SelectionId,
             DocumentId = documentRecord.DocumentId,
-            EntityCount = resolution.Record.Handles.Count,
-            LiveEntityCount = resolution.ObjectIds.Count,
-            PdfGenerated = true,
-            SelectionMode = source,
-            PdfPath = capture.Path,
-            PdfBytes = capture.Bytes.Length,
-            PdfDevice = capture.Device,
-            PdfMedia = capture.Media,
-            PdfWindowDcs = new[]
-            {
-                capture.Window.MinPoint.X,
-                capture.Window.MinPoint.Y,
-                capture.Window.MaxPoint.X,
-                capture.Window.MaxPoint.Y
-            }
+            Source = source
         };
 
         return new CadResponse
@@ -275,7 +262,8 @@ internal sealed class SelectionInspector
         CadRequest request,
         DocumentRecord documentRecord,
         SelectionResolution resolution,
-        string selectionMode)
+        string selectionMode,
+        SelectionRegistry selectionRegistry)
     {
         var document = documentRecord.Document;
         var objectIds = resolution.ObjectIds;
@@ -285,6 +273,7 @@ internal sealed class SelectionInspector
             EntityCount = resolution.Record.Handles.Count,
             DrawingUnits = ReadDrawingUnits(),
             SelectionId = resolution.Record.SelectionId,
+            SelectionPath = selectionRegistry.GetSnapshotPath(resolution.Record.SelectionId),
             DocumentId = documentRecord.DocumentId,
             Revision = resolution.Record.Revision,
             Label = resolution.Record.Label,
@@ -338,6 +327,11 @@ internal sealed class SelectionInspector
         snapshot.OmittedEntityCount =
             Math.Max(0, snapshot.LiveEntityCount - snapshot.ReturnedEntityCount);
         snapshot.Truncated = snapshot.OmittedEntityCount > 0;
+        if (snapshot.Truncated)
+        {
+            snapshot.Entities.Clear();
+            snapshot.ReturnedEntityCount = 0;
+        }
         snapshot.EntityCountsByType = SortCounts(snapshot.EntityCountsByType);
         snapshot.EntityCountsByLayer = SortCounts(snapshot.EntityCountsByLayer);
         if (aggregateBounds.HasValue)

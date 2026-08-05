@@ -66,8 +66,8 @@ internal sealed class CadExecutionEngine
                 {
                     return Failure(
                         request,
-                        "selection_ref_required",
-                        "selection_ref is required.",
+                        "selection_id_required",
+                        "selection_id is required.",
                         stopwatch);
                 }
 

@@ -16,6 +16,7 @@ internal sealed class RoslynCompiler
             using System;
             using System.Collections.Generic;
             using System.Linq;
+            using System.Numerics;
             using System.Threading;
             using Zwcad.ControlMcp.Plugin;
             using ZwSoft.ZwCAD.ApplicationServices;
@@ -119,6 +120,7 @@ internal sealed class RoslynCompiler
             Path.Combine(frameworkDirectory, "System.dll"),
             Path.Combine(frameworkDirectory, "System.Core.dll"),
             Path.Combine(frameworkDirectory, "System.Drawing.dll"),
+            Path.Combine(frameworkDirectory, "System.Numerics.dll"),
             Path.Combine(frameworkDirectory, "System.Runtime.Serialization.dll"),
             Path.Combine(zwcadDirectory, "ZwManaged.dll"),
             Path.Combine(zwcadDirectory, "ZwDatabaseMgd.dll"),

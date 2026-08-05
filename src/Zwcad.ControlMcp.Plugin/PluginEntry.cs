@@ -30,6 +30,14 @@ public sealed class PluginEntry : IExtensionApplication
 
     public void Initialize()
     {
+        // The plugin can be discovered automatically by ZWCAD and can also be
+        // loaded by zwcad cat.  Both paths may invoke Initialize in the same
+        // process; only one pipe host and one CAD queue may exist.
+        if (_current != null)
+        {
+            return;
+        }
+
         AppDomain.CurrentDomain.AssemblyResolve += ResolveLoadedAssembly;
         _current = this;
         var pluginDirectory = Path.GetDirectoryName(
@@ -52,17 +60,15 @@ public sealed class PluginEntry : IExtensionApplication
         _pipeHost.Start();
         PluginLog.Write("Plugin initialized; named-pipe listener is starting.");
 
-        var editor = CadApplication.DocumentManager.MdiActiveDocument?.Editor;
-        editor?.WriteMessage(
-            "\n[ZWCAD Control MCP] 插件已启动，正在后台监听本地 MCP 请求。" +
-            $"\n[ZWCAD Control MCP] 本地数据目录：{dataDirectory}" +
-            "\n[ZWCAD Control MCP] captures 和 logs\\plugin.log 可按需清理；" +
-            "清理 selections 会删除保存的 selection_ref；" +
-            "instances 仅应在所有 ZWCAD 进程关闭后清理。");
     }
 
     public void Terminate()
     {
+        if (!ReferenceEquals(_current, this))
+        {
+            return;
+        }
+
         _terminated = true;
         AppDomain.CurrentDomain.AssemblyResolve -= ResolveLoadedAssembly;
         CadApplication.Idle -= OnCadIdle;

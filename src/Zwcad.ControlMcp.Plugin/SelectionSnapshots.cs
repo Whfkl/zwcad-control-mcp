@@ -39,44 +39,47 @@ internal sealed class SelectionSnapshot
     [DataMember(Name = "pdf_bytes", Order = 11)]
     public int PdfBytes { get; set; }
 
-    [DataMember(Name = "selection_ref", Order = 12)]
+    [DataMember(Name = "selection_id", Order = 12)]
     public string SelectionId { get; set; } = string.Empty;
 
-    [DataMember(Name = "document_id", Order = 13)]
+    [DataMember(Name = "selection_path", Order = 13, EmitDefaultValue = false)]
+    public string? SelectionPath { get; set; }
+
+    [DataMember(Name = "document_id", Order = 14)]
     public string DocumentId { get; set; } = string.Empty;
 
-    [DataMember(Name = "revision", Order = 14)]
+    [DataMember(Name = "revision", Order = 15)]
     public int Revision { get; set; }
 
-    [DataMember(Name = "label", Order = 15, EmitDefaultValue = false)]
+    [DataMember(Name = "label", Order = 16, EmitDefaultValue = false)]
     public string? Label { get; set; }
 
-    [DataMember(Name = "missing_handles", Order = 16)]
+    [DataMember(Name = "missing_handles", Order = 17)]
     public List<string> MissingHandles { get; set; } = new List<string>();
 
-    [DataMember(Name = "pdf_device", Order = 17, EmitDefaultValue = false)]
+    [DataMember(Name = "pdf_device", Order = 18, EmitDefaultValue = false)]
     public string? PdfDevice { get; set; }
 
-    [DataMember(Name = "pdf_media", Order = 18, EmitDefaultValue = false)]
+    [DataMember(Name = "pdf_media", Order = 19, EmitDefaultValue = false)]
     public string? PdfMedia { get; set; }
 
-    [DataMember(Name = "pdf_window_dcs", Order = 19, EmitDefaultValue = false)]
+    [DataMember(Name = "pdf_window_dcs", Order = 20, EmitDefaultValue = false)]
     public double[]? PdfWindowDcs { get; set; }
 
-    [DataMember(Name = "live_entity_count", Order = 20)]
+    [DataMember(Name = "live_entity_count", Order = 21)]
     public int LiveEntityCount { get; set; }
 
-    [DataMember(Name = "omitted_entity_count", Order = 21)]
+    [DataMember(Name = "omitted_entity_count", Order = 22)]
     public int OmittedEntityCount { get; set; }
 
-    [DataMember(Name = "max_entities", Order = 22)]
+    [DataMember(Name = "max_entities", Order = 23)]
     public int MaxEntities { get; set; }
 
-    [DataMember(Name = "entity_counts_by_type", Order = 23)]
+    [DataMember(Name = "entity_counts_by_type", Order = 24)]
     public Dictionary<string, int> EntityCountsByType { get; set; } =
         new Dictionary<string, int>();
 
-    [DataMember(Name = "entity_counts_by_layer", Order = 24)]
+    [DataMember(Name = "entity_counts_by_layer", Order = 25)]
     public Dictionary<string, int> EntityCountsByLayer { get; set; } =
         new Dictionary<string, int>();
 }
@@ -111,6 +114,22 @@ internal sealed class EntitySnapshot
 
     [DataMember(Name = "vertices", Order = 9)]
     public List<double[]> Vertices { get; set; } = new List<double[]>();
+}
+
+[DataContract]
+internal sealed class CaptureSnapshot
+{
+    [DataMember(Name = "kind", Order = 1)]
+    public string Kind { get; set; } = "capture";
+
+    [DataMember(Name = "selection_id", Order = 2, EmitDefaultValue = false)]
+    public string? SelectionId { get; set; }
+
+    [DataMember(Name = "document_id", Order = 3)]
+    public string DocumentId { get; set; } = string.Empty;
+
+    [DataMember(Name = "source", Order = 4)]
+    public string Source { get; set; } = string.Empty;
 }
 
 [DataContract]

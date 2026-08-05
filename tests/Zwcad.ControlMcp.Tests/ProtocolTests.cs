@@ -47,30 +47,28 @@ public sealed class ProtocolTests
     }
 
     [Fact]
-    public void VersionFourExposesOptionalVisualContextAndControlTools()
+    public void VersionFourExposesContextSelectionExecutionAndCaptureTools()
     {
         var json = JsonSerializer.Serialize(ToolDefinitions.All, ServerJson.Options);
 
-        Assert.Contains("\"name\":\"run_Csharp\"", json);
+        Assert.Contains("\"name\":\"get_zwcad_context\"", json);
+        Assert.Contains("\"name\":\"select_entities\"", json);
+        Assert.Contains("\"name\":\"run_csharp\"", json);
         Assert.Contains("\"name\":\"run_lisp\"", json);
-        Assert.Contains("\"name\":\"save_selection\"", json);
-        Assert.Contains("\"name\":\"read_selection\"", json);
         Assert.Contains("\"name\":\"capture\"", json);
-        Assert.Contains("\"name\":\"list_zwcad_instances\"", json);
-        Assert.Contains("\"name\":\"list_documents\"", json);
-        Assert.Contains("\"include_pdf\"", json);
-        Assert.Contains("\"include_png\"", json);
+        Assert.Contains("\"selection_id\"", json);
+        Assert.Contains("\"dpi\"", json);
         Assert.Contains("\"enum\":[\"user_choice\",\"preselection\"]", json);
-        Assert.Contains("\"enum\":[\"selection_ref\",\"user_choice\",\"window\",\"crossing\"]", json);
+        Assert.Contains("\"enum\":[\"selection_id\",\"window\"]", json);
         Assert.DoesNotContain("\"screenshot\"", json);
         Assert.Equal(4, ControlProtocol.Version);
         Assert.Contains("\"inputSchema\":", json);
         Assert.Contains("\"additionalProperties\":false", json);
-        Assert.Equal(7, ToolDefinitions.All.Length);
+        Assert.Equal(5, ToolDefinitions.All.Length);
     }
 
     [Fact]
-    public void SelectionPdfIsReturnedAsAnEmbeddedResource()
+    public void CaptureDoesNotReturnPdfResources()
     {
         var path = Path.Combine(
             Path.GetTempPath(),
@@ -90,9 +88,8 @@ public sealed class ProtocolTests
 
             var json = JsonSerializer.Serialize(result, ServerJson.Options);
 
-            Assert.Contains("\"type\":\"resource\"", json);
-            Assert.Contains("\"mimeType\":\"application/pdf\"", json);
-            Assert.Contains("\"blob\":\"JVBERi10ZXN0\"", json);
+            Assert.DoesNotContain("\"type\":\"resource\"", json);
+            Assert.DoesNotContain("application/pdf", json);
         }
         finally
         {

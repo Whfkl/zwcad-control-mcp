@@ -126,7 +126,7 @@ internal sealed class McpServer
             {
                 name = "zwcad-control-mcp",
                 title = "ZWCAD Control MCP",
-                version = "0.3.5",
+                version = "0.4.0",
                 description = "Interactive ZWCAD control through C#, LISP, selection snapshots, and visual capture."
             }
         };
@@ -143,47 +143,27 @@ internal sealed class McpServer
             ? argumentElement
             : default;
 
-        if (name == "list_zwcad_instances")
+        if (name == "get_zwcad_context")
         {
-            var instances = _instanceRegistry.ListLive();
-            return ToolSuccess(
-                $"Found {instances.Count} running ZWCAD instance(s).",
-                new
-                {
-                    kind = "zwcad_instance_list",
-                    instances = instances.Select(item => new
-                    {
-                        instance_id = item.InstanceId,
-                        process_id = item.ProcessId,
-                        cad_version = item.CadVersion,
-                        cad_install_directory = item.CadInstallDirectory,
-                        registered_at_utc = item.RegisteredAtUtc
-                    })
-                });
+            return await GetContextAsync(cancellationToken).ConfigureAwait(false);
         }
 
         var liveInstances = _instanceRegistry.ListLive();
-        var requestedInstanceId = OptionalString(arguments, "instance_id");
+        var requestedInstanceId = RequiredString(arguments, "instance_id");
         var instance = ResolveInstance(liveInstances, requestedInstanceId);
         var request = new CadRequest
         {
             RequestId = Guid.NewGuid().ToString("N"),
             InstanceId = instance.InstanceId,
-            DocumentId = OptionalString(arguments, "document_id"),
-            SelectionId = OptionalString(arguments, "selection_ref"),
+            DocumentId = RequiredString(arguments, "document_id"),
+            SelectionId = OptionalString(arguments, "selection_id"),
             SelectionLabel = OptionalString(arguments, "label")
         };
         var timeout = TimeSpan.FromSeconds(30);
 
         try
         {
-            CadResponse? runtime = null;
-            var requiresActiveDocument =
-                name is "run_Csharp" or "run_lisp" or
-                "save_selection" or "capture";
-            if (requiresActiveDocument)
-            {
-                runtime = await _pipeClient.SendAsync(
+            var runtime = await _pipeClient.SendAsync(
                         new CadRequest
                         {
                             RequestId = Guid.NewGuid().ToString("N"),
@@ -195,39 +175,32 @@ internal sealed class McpServer
                         cancellationToken,
                         instance.PipeName)
                     .ConfigureAwait(false);
-                if (runtime.Status != "completed")
-                {
-                    return ToolError(
-                        "Cannot resolve the target ZWCAD document.",
-                        new
-                        {
-                            status = runtime.Status,
-                            message = runtime.Message,
-                            instance_id = instance.InstanceId,
-                            document_id = request.DocumentId
-                        });
-                }
-
-                request.DocumentId ??= runtime.DocumentId;
+            if (runtime.Status != "completed")
+            {
+                return ToolError(
+                    "Cannot resolve the target ZWCAD document.",
+                    new
+                    {
+                        status = runtime.Status,
+                        message = runtime.Message,
+                        instance_id = instance.InstanceId,
+                        document_id = request.DocumentId
+                    });
             }
 
             switch (name)
             {
-                case "list_documents":
-                    request.Operation = "list_documents";
-                    break;
-                case "save_selection":
+                case "select_entities":
                     request.Operation = "save_selection";
                     request.SelectionMode = OptionalString(arguments, "selection_mode") ?? "user_choice";
                     request.Prompt = OptionalString(arguments, "prompt");
-                    request.MaxEntities = Clamp(OptionalInteger(arguments, "max_entities", 500), 1, 5000);
+                    request.MaxEntities = 500;
+                    request.IncludeGeometry = true;
+                    request.IncludeProperties = true;
                     request.InteractionTimeoutMs = ReadTimeoutMilliseconds(arguments, "user_interaction_timeout_ms", 600_000);
                     timeout = TimeSpan.FromMilliseconds(request.InteractionTimeoutMs + 5_000L);
                     break;
-                case "read_selection":
-                    request.Operation = "read_selection";
-                    break;
-                case "run_Csharp":
+                case "run_csharp":
                 {
                     var code = RequiredString(arguments, "code");
                     if (runtime == null ||
@@ -268,21 +241,20 @@ internal sealed class McpServer
                     request.Operation = "capture";
                     request.Prompt = OptionalString(arguments, "prompt")
                                      ?? "请选择需要 AI 理解的区域或实体";
-                    request.SelectionMode =
-                        OptionalString(arguments, "source")
-                        ?? "selection_ref";
-                    request.IncludePdf =
-                        OptionalBoolean(arguments, "include_pdf", true);
-                    request.IncludePng =
-                        OptionalBoolean(arguments, "include_png", false);
-                    request.IncludeGeometry =
-                        OptionalBoolean(arguments, "include_geometry", true);
-                    request.IncludeProperties =
-                        OptionalBoolean(arguments, "include_properties", true);
-                    request.MaxEntities = Clamp(
-                        OptionalInteger(arguments, "max_entities", 500),
-                        1,
-                        5000);
+                    request.SelectionMode = RequiredString(arguments, "source");
+                    if (request.SelectionMode == "selection_id" && string.IsNullOrWhiteSpace(request.SelectionId))
+                    {
+                        throw new McpException(-32602, "'selection_id' is required when source is 'selection_id'.");
+                    }
+                    if (request.SelectionMode != "selection_id" && request.SelectionMode != "window")
+                    {
+                        throw new McpException(-32602, "'source' must be 'selection_id' or 'window'.");
+                    }
+                    request.IncludePng = true;
+                    request.IncludePdf = false;
+                    request.IncludeGeometry = false;
+                    request.IncludeProperties = false;
+                    request.PngDpi = Clamp(OptionalInteger(arguments, "dpi", 150), 72, 600);
                     var interactionTimeout = ReadTimeoutMilliseconds(
                         arguments,
                         "user_interaction_timeout_ms",
@@ -315,7 +287,7 @@ internal sealed class McpServer
                 {
                     try
                     {
-                        image = SelectionImageRenderer.Render(response.FilePath!);
+                    image = SelectionImageRenderer.Render(response.FilePath!, request.PngDpi);
                     }
                     catch (Exception exception)
                     {
@@ -326,7 +298,7 @@ internal sealed class McpServer
 
             return ToToolResult(
                 response,
-                request.IncludePdf,
+                false,
                 image,
                 imageError);
         }
@@ -391,49 +363,25 @@ internal sealed class McpServer
             });
         }
 
-        if (includePdf &&
-            !string.IsNullOrWhiteSpace(response.FilePath) &&
-            File.Exists(response.FilePath))
-        {
-            var fileBytes = File.ReadAllBytes(response.FilePath);
-            content.Add(new
-            {
-                type = "text",
-                text = $"ZWCAD native selection PDF: {response.FileName}"
-            });
-            content.Add(new
-            {
-                type = "resource",
-                resource = new
-                {
-                    uri = "zwcad-control://capture/" +
-                          Uri.EscapeDataString(
-                              response.FileName ?? "selection.pdf"),
-                    mimeType = response.FileMimeType ?? "application/pdf",
-                    blob = Convert.ToBase64String(fileBytes)
-                }
-            });
-        }
-
         JsonElement structured;
         if (!string.IsNullOrWhiteSpace(response.ResultJson))
         {
             var node = JsonNode.Parse(response.ResultJson!);
             if (node is JsonObject resultObject)
             {
+                var simplifiedObject = SimplifyResult(resultObject) as JsonObject ?? resultObject;
+                node = simplifiedObject;
                 if (image != null)
                 {
-                    resultObject["png_generated"] = true;
-                    resultObject["png_path"] = image.Path;
-                    resultObject["png_bytes"] = image.Bytes.Length;
-                    resultObject["png_width"] = image.Width;
-                    resultObject["png_height"] = image.Height;
-                    resultObject["png_dpi"] = image.Dpi;
+                    simplifiedObject["png_generated"] = true;
+                    simplifiedObject["png_width"] = image.Width;
+                    simplifiedObject["png_height"] = image.Height;
+                    simplifiedObject["png_dpi"] = image.Dpi;
                 }
                 else if (!string.IsNullOrWhiteSpace(imageError))
                 {
-                    resultObject["png_generated"] = false;
-                    resultObject["png_error"] = imageError;
+                    simplifiedObject["png_generated"] = false;
+                    simplifiedObject["png_error"] = imageError;
                 }
             }
 
@@ -461,6 +409,79 @@ internal sealed class McpServer
             structuredContent = structured,
             isError = response.Status != "completed"
         };
+    }
+
+    private async Task<object> GetContextAsync(CancellationToken cancellationToken)
+    {
+        var contexts = new List<object>();
+        foreach (var instance in _instanceRegistry.ListLive())
+        {
+            var response = await _pipeClient.SendAsync(
+                new CadRequest
+                {
+                    RequestId = Guid.NewGuid().ToString("N"),
+                    Operation = "list_documents",
+                    InstanceId = instance.InstanceId
+                },
+                TimeSpan.FromSeconds(10),
+                cancellationToken,
+                instance.PipeName).ConfigureAwait(false);
+            if (response.Status != "completed" || string.IsNullOrWhiteSpace(response.ResultJson))
+            {
+                continue;
+            }
+
+            using var document = JsonDocument.Parse(response.ResultJson!);
+            if (!document.RootElement.TryGetProperty("documents", out var documents) ||
+                documents.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var item in documents.EnumerateArray())
+            {
+                contexts.Add(new
+                {
+                    instance_id = instance.InstanceId,
+                    document_id = item.TryGetProperty("document_id", out var id) ? id.GetString() : null,
+                    document_path = item.TryGetProperty("path", out var path) ? path.GetString() : null,
+                    cad_version = instance.CadVersion
+                });
+            }
+        }
+
+        return ToolSuccess(
+            $"Found {contexts.Count} available ZWCAD document context(s).",
+            new { contexts });
+    }
+
+    private static JsonNode SimplifyResult(JsonObject source)
+    {
+        if (source["kind"]?.GetValue<string>() == "selection_context")
+        {
+            var summary = new JsonObject
+            {
+                ["entity_counts_by_type"] = source["entity_counts_by_type"]?.DeepClone(),
+                ["entity_counts_by_layer"] = source["entity_counts_by_layer"]?.DeepClone(),
+                ["bounds_wcs"] = source["bounds_wcs"]?.DeepClone()
+            };
+            var result = new JsonObject
+            {
+                ["selection_id"] = source["selection_id"]?.DeepClone(),
+                ["selection_path"] = source["selection_path"]?.DeepClone(),
+                ["entity_count"] = source["live_entity_count"]?.DeepClone() ?? source["entity_count"]?.DeepClone(),
+                ["summary"] = summary,
+                ["truncated"] = source["truncated"]?.DeepClone()
+            };
+            if (source["truncated"]?.GetValue<bool>() != true)
+            {
+                result["entities"] = source["entities"]?.DeepClone();
+            }
+
+            return result;
+        }
+
+        return source;
     }
 
     private static object ToolError(string message, object structuredContent) =>
@@ -503,8 +524,8 @@ internal sealed class McpServer
                 "No running ZWCAD instance has registered the control plugin."),
             _ => throw new McpException(
                 -32602,
-                "Multiple ZWCAD instances are available; call list_zwcad_instances " +
-                "and provide instance_id.")
+                "Multiple ZWCAD instances are available; call get_zwcad_context " +
+                "and provide instance_id and document_id.")
         };
     }
 

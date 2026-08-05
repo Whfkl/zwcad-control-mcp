@@ -6,7 +6,7 @@ internal static class SelectionImageRenderer
 {
     private const int RenderDpi = 150;
 
-    public static SelectionImageCapture Render(string pdfPath)
+    public static SelectionImageCapture Render(string pdfPath, int dpi = RenderDpi)
     {
         if (!File.Exists(pdfPath))
         {
@@ -24,7 +24,7 @@ internal static class SelectionImageRenderer
             null,
             new RenderOptions
             {
-                Dpi = RenderDpi,
+                Dpi = dpi,
                 UseTiling = true
             });
 

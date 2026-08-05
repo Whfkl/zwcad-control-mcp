@@ -178,6 +178,9 @@ public sealed class CadRequest
     [DataMember(Name = "include_png", Order = 18)]
     public bool IncludePng { get; set; }
 
+    [DataMember(Name = "png_dpi", Order = 19)]
+    public int PngDpi { get; set; } = 150;
+
 }
 
 [DataContract]
